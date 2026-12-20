@@ -1,0 +1,27 @@
+# Nomes que o reconhecimento de voz deve escrever certo (jogos, chefões, lugares, gírias).
+# Um por linha. Linhas com # são ignoradas. Deixe a lista curta (até ~40 nomes).
+Elden Ring
+Malenia
+Radahn
+Margit
+Godrick
+Tarnished
+Dark Souls
+Baldur's Gate
+Diablo
+Final Fantasy
+The Witcher
+Skyrim
+Anno 117: Pax Romana
+Bloodborne
+Sekiro
+título
+chat
+live
+timeout
+loot
+boss
+farm
+build
+Call of Duty
+Warzone

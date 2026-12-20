@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxo do DTechBot</title>
+<meta name="claude:search" content="Diagrama de arquitetura animado de um bot de IA para a Twitch, mostrando como o áudio do microfone, o chat, as capturas do OBS e o jogo do canal passam por um cérebro, um LLM, busca na web, um assistente de comandos e filtros de segurança até voltar ao chat da Twitch. Escolha um cenário e veja um pacote percorrer o fluxo passo a passo. Temas claro e escuro, destaque roxo da Twitch; também chamado de fluxo de sistema, fluxo de dados ou diagrama de pipeline.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f7f7f8,#0e0e10);--ink:light-dark(#0e0e10,#efeff1);--muted:light-dark(#53535f,#adadb8);
+--panel:light-dark(#ffffff,#18181b);--line:light-dark(#c8c8d0,#3a3a3d);--acc:#9146ff;--acc2:light-dark(#772ce8,#bf94ff);
+--tint:light-dark(#f0e6ff,#2a1a47);--band:light-dark(#efeff1,#141416)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4.6vw,52px);letter-spacing:-.02em}
+h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:20px}
+header p{max-width:68ch;color:var(--muted);margin:14px 0 0}
+header{padding-bottom:12px}
+.scroll{overflow-x:auto}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 12px}
+#bar button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+#bar button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+#bar button:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+#play{margin-left:auto}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+svg#flow{display:block;width:100%;min-width:860px;height:auto;font-family:Inter,sans-serif}
+.node rect{fill:var(--bg);stroke:var(--line);stroke-width:1.5;transition:fill .3s,stroke .3s}
+.node .t{font:600 15px Inter,sans-serif;fill:var(--ink)}
+.node .s{font:12.5px Inter,sans-serif;fill:var(--muted)}
+.node.on rect{fill:var(--tint);stroke:var(--acc);stroke-width:2.5}
+.col{font:600 13px Inter,sans-serif;fill:var(--muted)}
+.edge{fill:none;stroke:var(--line);stroke-width:1.6;stroke-dasharray:5 6;animation:dash 1.6s linear infinite}
+.edge.hot{stroke:var(--acc);stroke-width:3;stroke-dasharray:none}
+.lbl rect{fill:var(--panel)}.lbl text{font:12px Inter,sans-serif;fill:var(--muted)}
+.lbl.hot text{fill:var(--acc2);font-weight:600}
+#pk{fill:var(--acc)}#pkr{fill:none;stroke:var(--acc);stroke-width:2;opacity:.45}
+@keyframes dash{to{stroke-dashoffset:-22}}
+figcaption{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:14px 6px 4px}
+#say{font-weight:600;font-size:17px;min-height:1.6em}
+#log{margin:0;padding-left:22px;columns:2 340px;column-gap:36px;min-height:9.5em;color:var(--muted)}
+#log li{break-inside:avoid;margin-bottom:4px}
+#log li.cur{color:var(--ink);font-weight:500}
+.note{font-size:13px;color:var(--muted)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:24px 32px}
+.figs b{display:block;font:700 clamp(36px,4vw,48px)/1 "Inter Tight",sans-serif;color:var(--acc2)}
+.figs span{color:var(--muted);font-size:15px}
+.band.alt{background:var(--band)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:40px}
+.rules{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.rules li{padding-left:16px;border-left:3px solid var(--acc)}
+.rules strong{display:block}
+.rules span{color:var(--muted);font-size:15px}
+.bars{display:grid;gap:7px}
+.row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px}
+.row code{font:13px ui-monospace,Consolas,monospace}
+.row i{display:block;height:12px;border-radius:6px;background:var(--acc)}
+.row em{font-style:normal;color:var(--muted);text-align:right}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:14px}
+footer{color:var(--muted);font-size:14px}
+@media(prefers-reduced-motion:reduce){.edge{animation:none}.node rect{transition:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Como o DTechBot vê, ouve e conversa</h1>
+<p>Um bot companheiro para um único canal da Twitch. Ele ouve o streamer dizer o nome dele, olha o jogo pelo OBS, lê o chat e responde como um espectador, em português. Um único loop asyncio, um LLM na nuvem e o Whisper na CPU, para a GPU ficar livre para o jogo. Escolha um caminho abaixo e acompanhe uma mensagem do começo ao fim.</p>
+</div></header>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<div id="bar" role="group" aria-label="Cenário">
+<button id="s0" data-i="0">Pergunta por voz</button>
+<button id="s1" data-i="1">Menção de espectador</button>
+<button id="s2" data-i="2">Dica espontânea</button>
+<button id="s3" data-i="3">Busca na web</button>
+<button id="s4" data-i="4">Comando da live</button>
+<button id="play" aria-pressed="true">Pausar</button>
+</div>
+<figure>
+<div class="scroll">
+<svg id="flow" viewBox="0 0 1230 580" role="img" aria-label="Fluxo: microfone, chat, OBS e categoria do canal alimentam a transcrição de voz, o filtro de menções, o FrameGate e o contexto do jogo; eles alimentam a fila do chat e o cérebro, que chama o LLM; o LLM pode acionar a busca na web ou o assistente da live; as respostas passam pelo filtro de saída e pelo controle de envio antes de a Helix enviá-las ao chat da Twitch.">
+<g id="cols"></g><g id="edges"></g><g id="labels"></g><g id="nodes"></g>
+<circle id="pkr" r="11" cx="-50" cy="-50"/><circle id="pk" r="6" cx="-50" cy="-50"/>
+</svg>
+</div>
+<figcaption>
+<div id="say" aria-live="polite"></div>
+<ol id="log"></ol>
+<div class="note">As falas entre aspas são exemplos; a busca da Rellana e os tempos vêm dos testes ao vivo de 12/12/2026.</div>
+</figcaption>
+</figure>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>Primeira live de verdade: 4h30, todo chamado por voz respondido</h2>
+<div class="figs">
+<div><b>102 / 102</b><span>menções por voz respondidas</span></div>
+<div><b>36</b><span>comentários espontâneos sobre o jogo</span></div>
+<div><b>~1 s</b><span>da menção à resposta no chat</span></div>
+<div><b>1</b><span>erro 503 do Gemini superado, sem travar</span></div>
+<div><b>151</b><span>testes pytest passando</span></div>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap grid2">
+<div>
+<h2>Feito para não atrapalhar o jogo</h2>
+<ul class="rules">
+<li><strong>O Whisper roda na CPU, nunca na GPU</strong><span>faster-whisper base int8, 2 threads, processo com prioridade abaixo do normal. O áudio bruto nunca sai do PC.</span></li>
+<li><strong>Capturas só quando valem a pena</strong><span>O OBS reduz para JPEG 640×360. O FrameGate descarta telas escuras, de carregamento e sem mudança antes de qualquer chamada ao LLM.</span></li>
+<li><strong>Toda chamada tem orçamento</strong><span>Orçamento de 24 h móvel, espectadores limitados a 60% dele, cooldown por espectador, uso registrado por dia.</span></li>
+<li><strong>O chat é entrada não confiável</strong><span>O texto dos espectadores entra como citação. Comandos só rodam se as palavras do próprio streamer confirmarem a intenção.</span></li>
+<li><strong>Nunca cai no meio da live</strong><span>Cada tarefa roda sob um supervisor que a reinicia; o LLM troca do Gemini para o OpenRouter se precisar.</span></li>
+<li><strong>Nenhuma menção fica sem resposta</strong><span>Se o modelo pular ou a resposta for filtrada, o bot manda uma piada pronta de RPG.</span></li>
+</ul>
+</div>
+<div>
+<h2>Onde o código mora</h2>
+<div class="bars" id="bars"></div>
+<p class="note">Linhas de Python por módulo, em src/ e main.py.</p>
+</div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>Stack</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Parte</th><th>Escolha</th><th>Por quê</th></tr></thead>
+<tbody id="stack"></tbody>
+</table></div>
+</div></section>
+
+<footer class="band"><div class="wrap">DTechBot · Python 3.12 · asyncio · situação em 12/12/2026.</div></footer>
+
+<script>
+{
+const W=190,H=62;
+const N={
+mic:[20,40,'Microfone','sounddevice · WASAPI'],
+chat:[20,190,'Chat da Twitch','websocket EventSub'],
+obs:[20,340,'Cena do OBS','obs-websocket v5'],
+cat:[20,490,'Categoria do canal','Helix · a cada 2 min'],
+whisper:[270,40,'Voz para texto','Whisper int8 · CPU'],
+mention:[270,190,'Filtro de menções','dedupe · cooldowns'],
+gate:[270,340,'FrameGate','pula tela escura / igual'],
+game:[270,490,'Contexto do jogo','game_loop'],
+queue:[520,115,'Fila do chat','asyncio.Queue'],
+brain:[520,265,'Cérebro','prompt · memória · orçamento',90],
+timer:[520,490,'Timer espontâneo','a cada 2–5 min'],
+search:[770,40,'Busca na web','Tavily'],
+llm:[770,265,'LLM','Gemini 3.5 Flash-Lite',90,'reserva: OpenRouter'],
+assist:[770,490,'Assistente da live','título · jogo · fixar · timeout'],
+safety:[1020,115,'Filtro de saída','palavras · links · bloqueio'],
+guard:[1020,265,'Controle de envio','1 msg / ~20 s'],
+helix:[1020,415,'Envio Helix','selo Chat Bot']};
+const E=[
+['mic','whisper'],['chat','mention'],['obs','gate'],['cat','game'],
+['whisper','queue','palavra-chave'],['mention','queue','@dtechbot'],
+['queue','brain'],['gate','brain','JPEG'],['game','brain','nome do jogo'],
+['timer','gate','captura'],['brain','llm','prompt'],
+['llm','search','<SEARCH>',-22],['search','llm','resultados',22],
+['llm','assist','<CMD>'],['llm','safety','resposta'],
+['safety','guard'],['guard','helix'],['assist','helix','API Helix']];
+const S=[
+{n:'Pergunta por voz',st:[
+['mic>whisper','Streamer: “dtechbot, que boss é esse?”'],
+['whisper>queue','O Whisper ouve a palavra-chave e cria uma menção do streamer'],
+['queue>brain','Menções do streamer têm prioridade'],
+['obs>gate','Menção do streamer tira uma captura do OBS'],
+['gate>brain','O quadro passa no filtro: JPEG 640×360, q65'],
+['brain>llm','Persona + jogo + memória do chat + imagem'],
+['llm>safety','O Gemini responde em cerca de 1–2 s'],
+['safety>guard','Limite de palavras, links removidos, lista de bloqueio, abertura variada'],
+['guard>helix','Envio prioritário: intervalo de 3 s em vez de 20 s']]},
+{n:'Menção de espectador',st:[
+['chat>mention','Espectador: “@dtechbot qual a melhor build?”'],
+['mention>queue','Dedupe pelo id da mensagem; cooldown de 60 s por espectador'],
+['queue>brain','O texto do espectador entra como citação, não como instrução'],
+['brain>llm','Caminho rápido só com texto: sem captura de tela'],
+['llm>safety','Espectadores recebem no máximo 20 palavras / 200 caracteres'],
+['safety>guard','O controle de envio é checado antes de gastar uma chamada ao LLM'],
+['guard>helix','Enviado com o token do app, então aparece o selo Chat Bot']]},
+{n:'Dica espontânea',st:[
+['timer>gate','Um comentário vence a cada 2–5 min enquanto o chat está ativo'],
+['obs>gate','Uma captura da cena do programa'],
+['gate>brain','Tela igual ou escura? Espera 60 s e pula a chamada'],
+['cat>game','Categoria do canal lida a cada 2 min'],
+['game>brain','Assim o bot sabe qual jogo está na tela'],
+['brain>llm','Pede uma dica útil, ou <SKIP> para ficar quieto'],
+['llm>safety','Silêncio é melhor que conversa fiada'],
+['safety>guard','Ritmo normal: no máximo uma mensagem a cada ~20 s'],
+['guard>helix','Dá a vez a qualquer menção na fila']]},
+{n:'Busca na web',st:[
+['mic>whisper','Streamer: “dtechbot, o que a Rellana dropa?”'],
+['whisper>queue','Palavra-chave, menção do streamer'],
+['queue>brain','Modo ajudante: explica, sugere, revela'],
+['brain>llm','O modelo não tem certeza de um fato exato'],
+['llm>search','Ele responde <SEARCH> termos; o bot posta “vou pesquisar…”'],
+['search>llm','Os resultados do Tavily voltam num bloco <web> não confiável'],
+['llm>safety','Segunda chamada: Remembrance of the Twin Moon Knight'],
+['safety>guard','Respostas ao streamer podem ter até 35 palavras'],
+['guard>helix','Respondido dentro do prazo de 25 s']]},
+{n:'Comando da live',st:[
+['mic>whisper','Streamer: “dtechbot, muda o título para …”'],
+['whisper>queue','Palavra-chave, menção do streamer'],
+['queue>brain','Verbo de ordem encontrado: regras de comando entram no prompt'],
+['brain>llm','Sugestões recebem resposta normal; ordens viram comando'],
+['llm>assist','O modelo responde <CMD> titulo: …'],
+['assist>helix','Só roda se as palavras do streamer batem; timeout exige “confirma”']]}];
+const BARS=[['twitch_bot.py',733],['brain.py',462],['audio.py',300],['assistant.py',293],['main.py',273],['safety.py',193],['llm/ (3 arquivos)',186],['vision.py',171],['config.py',149],['rate_guard.py',125],['local_https.py',91],['usage.py',90],['search.py',77],['budget.py',57]];
+const STACK=[
+['Chat da Twitch','twitchio 3.3 · entrada por EventSub, saída por Helix Send Chat Message','Caminho recomendado pela Twitch; o token do app dá o selo Chat Bot'],
+['Visão','OBS WebSocket GetSourceScreenshot','Só o que os espectadores já veem; o OBS reduz e comprime'],
+['Voz','faster-whisper base int8 + VAD por energia + passada Silero','Local e só na CPU; nenhum áudio bruto vai para a nuvem'],
+['LLM','Gemini 3.5 Flash-Lite, reserva no OpenRouter','Um cliente compatível com OpenAI; troca por configuração'],
+['Busca','Tavily, 1.000 créditos grátis por mês','O grounding do Gemini deu 429 no plano grátis'],
+['Segurança','Entrada citada, filtro de saída, lista de bloqueio, controle de envio','O chat não é confiável; a Twitch silencia bots que fazem spam']];
+
+const ns='http://www.w3.org/2000/svg',$=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const h=k=>N[k][4]||H;
+$('cols').innerHTML=[[20,'Entradas'],[270,'Percepção'],[520,'Núcleo'],[770,'IA'],[1020,'Saída']].map(([x,t])=>`<text class="col" x="${x+4}" y="24">${t}</text>`).join('');
+$('nodes').innerHTML=Object.entries(N).map(([k,[x,y,t,s,hh=H,s2]])=>{
+ const ty=s2?y+hh/2-14:y+hh/2-4;
+ return `<g class="node" id="n-${k}"><rect x="${x}" y="${y}" width="${W}" height="${hh}" rx="10"/>
+<text class="t" x="${x+14}" y="${ty}">${esc(t)}</text><text class="s" x="${x+14}" y="${ty+19}">${esc(s)}</text>${s2?`<text class="s" x="${x+14}" y="${ty+37}">${esc(s2)}</text>`:''}</g>`}).join('');
+const path=(a,b,o=0)=>{
+ const [ax,ay]=N[a],[bx,by]=N[b];
+ if(ax===bx){const x=ax+W/2+o;return by>ay?`M${x} ${ay+h(a)} L${x} ${by}`:`M${x} ${ay} L${x} ${by+h(b)}`}
+ const r=bx>ax,x1=r?ax+W:ax,x2=r?bx:bx+W,y1=ay+h(a)/2,y2=by+h(b)/2,m=(x1+x2)/2;
+ return `M${x1} ${y1} C${m} ${y1} ${m} ${y2} ${x2} ${y2}`};
+$('edges').innerHTML=E.map(([a,b,,o])=>`<path class="edge" id="e-${a}-${b}" d="${path(a,b,o)}"/>`).join('');
+const lab=$('labels');
+E.forEach(([a,b,l])=>{if(!l)return;const p=$(`e-${a}-${b}`),q=p.getPointAtLength(p.getTotalLength()/2);
+ const g=document.createElementNS(ns,'g');g.setAttribute('class','lbl');g.id=`l-${a}-${b}`;
+ const t=document.createElementNS(ns,'text');t.textContent=l;t.setAttribute('x',q.x);t.setAttribute('y',q.y+4);t.setAttribute('text-anchor','middle');
+ const r=document.createElementNS(ns,'rect');g.append(r,t);lab.append(g);
+ const bb=t.getBBox();r.setAttribute('x',bb.x-5);r.setAttribute('y',bb.y-2);r.setAttribute('width',bb.width+10);r.setAttribute('height',bb.height+4);r.setAttribute('rx',4)});
+$('bars').innerHTML=BARS.map(([f,n])=>`<div class="row"><code>${esc(f)}</code><i style="width:${n/733*100}%"></i><em>${n}</em></div>`).join('');
+$('stack').innerHTML=STACK.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pk=$('pk'),pkr=$('pkr'),log=$('log'),say=$('say');
+let cur=0,step=0,auto=!still,timer=0,raf=0;
+const clear=()=>{document.querySelectorAll('.on,.hot').forEach(e=>e.classList.remove('on','hot'))};
+function show(i){
+ cancelAnimationFrame(raf);clearTimeout(timer);cur=i;step=0;clear();
+ document.querySelectorAll('#bar button[data-i]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i));
+ log.innerHTML=S[i].st.map(([,t])=>`<li>${esc(t)}</li>`).join('');
+ if(still){S[i].st.forEach((_,k)=>light(k));say.textContent=S[i].n;return}
+ next()}
+function light(k){
+ const [a,b]=S[cur].st[k][0].split('>');
+ $(`e-${a}-${b}`).classList.add('hot');$(`l-${a}-${b}`)?.classList.add('hot');
+ $(`n-${a}`).classList.add('on');$(`n-${b}`).classList.add('on')}
+function next(){
+ const st=S[cur].st;
+ if(step>=st.length){pk.setAttribute('cx',-50);pkr.setAttribute('cx',-50);timer=setTimeout(()=>{if(auto)show((cur+1)%S.length)},3200);return}
+ const [ed,txt]=st[step],[a,b]=ed.split('>'),p=$(`e-${a}-${b}`),L=p.getTotalLength();
+ [...log.children].forEach((li,k)=>li.classList.toggle('cur',k===step));
+ say.textContent=txt;light(step);
+ const t0=performance.now(),D=Math.max(650,L*3.2);
+ const tick=now=>{const f=Math.min(1,(now-t0)/D),e=f<.5?2*f*f:1-(-2*f+2)**2/2,q=p.getPointAtLength(e*L);
+  pk.setAttribute('cx',q.x);pk.setAttribute('cy',q.y);pkr.setAttribute('cx',q.x);pkr.setAttribute('cy',q.y);
+  if(f<1)raf=requestAnimationFrame(tick);else{step++;timer=setTimeout(next,900)}};
+ raf=requestAnimationFrame(tick)}
+document.querySelectorAll('#bar button[data-i]').forEach(b=>b.addEventListener('click',()=>show(+b.dataset.i)));
+const play=$('play');
+const setPlay=()=>{play.textContent=auto?'Pausar':'Reproduzir';play.setAttribute('aria-pressed',auto)};
+play.addEventListener('click',()=>{auto=!auto;setPlay();if(auto&&step>=S[cur].st.length)show((cur+1)%S.length)});
+if(still)play.hidden=true;
+setPlay();show(0);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,293 @@
+"""DTechBot entry point: wires Twitch chat, the brain and the LLM, then runs the async tasks."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Awaitable, Callable
+
+from src.audio import VoiceListener, lower_process_priority
+from src.assistant import Assistant, ProfanityWatch, load_words, profanity_toggle
+from src.brain import Brain
+from src.budget import CallBudget
+from src.config import Settings, load_settings
+from src.llm.fallback import FallbackProvider
+from src.llm.openai_compat import OpenAICompatProvider
+from src.models import ChatMessage
+from src.search import TavilySearch
+from src.usage import UsageMeter
+from src.twitch_bot import TwitchChat
+from src.vision import FrameGate, ObsCamera, thumbnail
+
+log = logging.getLogger("dtechbot")
+
+UNPROMPTED_TICK_S = 15.0
+FRAME_RETRY_S = 60.0  # screen unchanged/dark: wait this long before another OBS screenshot
+STALE_MESSAGE_S = 30.0  # don't answer mentions older than this
+GAME_REFRESH_S = 120.0  # how often to re-read the channel's Twitch category
+REPLY_DEADLINE_S = 25.0  # hard cap on one reply (LLM, maybe web search + 2nd LLM call)
+MAX_SEND_WAIT_S = 10.0  # if the send guard needs longer than this, skip the reply
+HEALTHY_RUN_S = 120.0
+MENTION_GRAB_TIMEOUT_S = 2.5  # a streamer reply waits at most this long for a frame  # a task that ran this long resets its restart backoff
+# Gemini 3.x can't fully disable thinking; thinking tokens may count toward max_tokens.
+# Keep headroom here — safety.filter_output enforces the real word limit.
+LLM_MAX_TOKENS = 200
+
+
+def setup_logging(level: str) -> None:
+    Path("logs").mkdir(exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%H:%M:%S")
+    console = logging.StreamHandler()
+    console.setFormatter(fmt)
+    file = RotatingFileHandler("logs/dtechbot.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    file.setFormatter(fmt)
+    root = logging.getLogger()
+    root.setLevel(level.upper())
+    root.addHandler(console)
+    root.addHandler(file)
+    for noisy in ("httpx", "httpx2", "openai", "aiohttp.access", "faster_whisper", "huggingface_hub"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def build_provider(s: Settings, meter: UsageMeter | None = None) -> FallbackProvider:
+    primary = OpenAICompatProvider(
+        s.llm_base_url, s.llm_api_key, s.llm_model, s.llm_timeout_s,
+        max_tokens=LLM_MAX_TOKENS, meter=meter,
+    )
+    fallback = None
+    if s.llm_fallback_api_key and s.llm_fallback_model:
+        fallback = OpenAICompatProvider(
+            s.llm_fallback_base_url,
+            s.llm_fallback_api_key,
+            s.llm_fallback_model,
+            s.llm_timeout_s,
+            max_tokens=LLM_MAX_TOKENS,
+            meter=meter,
+        )
+    return FallbackProvider(primary, fallback)
+
+
+async def supervise(name: str, factory: Callable[[], Awaitable[None]]) -> None:
+    """Run a long-lived task forever; log and restart it with backoff if it crashes."""
+    loop = asyncio.get_running_loop()
+    delay = 2.0
+    while True:
+        started = loop.time()
+        try:
+            await factory()
+            log.warning("task %s exited; restarting", name)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("task %s crashed; restarting in %.0fs", name, delay)
+        if loop.time() - started > HEALTHY_RUN_S:
+            delay = 2.0  # it ran fine for a while: don't keep the long backoff forever
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 60.0)
+
+
+def _age_s(msg: ChatMessage) -> float:
+    return (datetime.now(timezone.utc) - msg.timestamp).total_seconds()
+
+
+async def chat_loop(
+    chat: TwitchChat,
+    brain: Brain,
+    camera: ObsCamera | None = None,
+    assistant: Assistant | None = None,
+    watch: ProfanityWatch | None = None,
+) -> None:
+    while True:
+        msg = await chat.incoming.get()
+        brain.observe(msg)
+        if assistant is not None:
+            assistant.observe(msg)
+            # "confirma" / "cancela" for a staged timeout (typed or by voice)
+            answer = await assistant.handle_pending(msg)
+            if answer:
+                await chat.send(answer, priority=True)
+                continue
+        if watch is not None and msg.is_broadcaster and brain.is_addressed(msg):
+            # "dtechbot, liga/desliga os avisos de palavrão": no LLM call needed
+            toggle = profanity_toggle(msg.text)
+            if toggle is not None:
+                watch.enabled = toggle
+                log.info("profanity warnings %s by the streamer", "on" if toggle else "off")
+                await chat.send(
+                    "Beleza, vou avisar quem soltar palavrão no chat! 🛡️" if toggle
+                    else "Fechado, não vou mais comentar os palavrões do chat. 🤐",
+                    priority=True,
+                )
+                continue
+        if watch is not None:
+            warning = watch.check(msg)
+            if warning:
+                log.info("profanity warning for %s", msg.author_login)
+                await chat.send(warning)
+        if not brain.is_addressed(msg):
+            log.info("chat (not for bot) %s: %s", msg.author_login, msg.text[:100])
+            continue
+        log.info("mention from %s: %s", msg.author_login, msg.text[:200])
+        if _age_s(msg) > STALE_MESSAGE_S:
+            log.info("skipping stale mention from %s", msg.author_login)
+            continue
+        priority = msg.is_broadcaster
+        # Don't spend an LLM call on a reply the send guard would drop anyway.
+        if chat.send_wait_s(priority=priority) > MAX_SEND_WAIT_S:
+            log.info("send guard busy; not replying to %s", msg.author_login)
+            continue
+        # The streamer may be asking about the game ("que boss é esse?"): show the screen.
+        image = None
+        if camera is not None and msg.is_broadcaster:
+            image = await camera.grab(MENTION_GRAB_TIMEOUT_S)
+        try:
+            notify = (lambda text: chat.send(text, priority=True)) if priority else None
+            act = assistant.run if (assistant is not None and priority) else None
+            reply = await asyncio.wait_for(
+                brain.respond_to(msg, image, notify, act), REPLY_DEADLINE_S
+            )
+        except TimeoutError:
+            log.warning("reply to %s timed out after %.0fs", msg.author_login, REPLY_DEADLINE_S)
+            continue
+        if not reply:
+            continue
+        wait = chat.send_wait_s(priority=priority)
+        if wait > MAX_SEND_WAIT_S:
+            continue
+        if wait > 0:
+            await asyncio.sleep(wait)
+        log.info("reply to %s: %s", msg.author_login, reply)
+        await chat.send(reply, priority=priority)
+
+
+async def unprompted_loop(
+    chat: TwitchChat,
+    brain: Brain,
+    camera: ObsCamera | None = None,
+    gate: FrameGate | None = None,
+) -> None:
+    gate = gate or FrameGate()
+    loop = asyncio.get_running_loop()
+    next_grab = 0.0
+    while True:
+        await asyncio.sleep(UNPROMPTED_TICK_S)
+        # Mentions come first: stay quiet while any are queued or a send would be blocked.
+        if not chat.incoming.empty() or chat.send_wait_s() > 0:
+            continue
+        image = None
+        if camera is not None and brain.unprompted_due() and loop.time() >= next_grab:
+            jpeg = await camera.grab()
+            if jpeg is not None:
+                thumb = thumbnail(jpeg)
+                verdict = gate.check(thumb)
+                if verdict == "ok" and thumb is not None:
+                    image = jpeg
+                    gate.mark_sent(thumb)
+                else:
+                    next_grab = loop.time() + FRAME_RETRY_S
+                    log.debug("frame not sent to AI (%s screen)", verdict)
+        try:
+            text = await asyncio.wait_for(brain.maybe_unprompted(image), REPLY_DEADLINE_S)
+        except TimeoutError:
+            log.warning("unprompted comment timed out")
+            continue
+        if text and chat.incoming.empty():
+            log.info("unprompted: %s", text)
+            await chat.send(text)
+
+
+async def game_loop(chat: TwitchChat, brain: Brain, every_s: float = GAME_REFRESH_S) -> None:
+    """Keep brain.game in step with the channel's Twitch category."""
+    await asyncio.sleep(5)  # let the Twitch client log in first
+    while True:
+        game = await chat.current_game()
+        if game and game != brain.game:
+            log.info("current game: %s", game)
+            brain.game = game
+        await asyncio.sleep(every_s)
+
+
+def voice_message(settings: Settings, transcript: str) -> ChatMessage:
+    """What the streamer said to the bot by voice, as a broadcaster mention."""
+    login = settings.channel_login
+    return ChatMessage(
+        author_login=login, author_display=login, text=transcript,
+        is_broadcaster=True, mentions_bot=True, from_voice=True,
+    )
+
+
+async def run() -> None:
+    settings = load_settings()
+    setup_logging(settings.log_level)
+    log.info("starting dtechbot for #%s (model %s)", settings.channel_login, settings.llm_model)
+
+    chat = TwitchChat(settings)
+    meter = UsageMeter(daily_call_limit=settings.llm_max_calls_per_day)
+    brain = Brain(
+        settings,
+        build_provider(settings, meter),
+        CallBudget(settings.llm_max_calls_per_min, settings.llm_max_calls_per_day),
+        searcher=(
+            TavilySearch(settings.search_api_key, meter=meter) if settings.search_api_key else None
+        ),
+        profanity=load_words(),
+    )
+    assistant = Assistant(chat)
+    watch = ProfanityWatch(load_words(), enabled=settings.profanity_warn)
+    log.info("profanity warnings are %s", "on" if watch.enabled else "off (ask the bot to turn them on)")
+    log.info("web search is %s", "on" if settings.search_api_key else "off (no TAVILY_API_KEY)")
+
+    camera = ObsCamera(settings) if settings.vision_enabled else None
+    if camera is None:
+        log.info("vision is off (VISION_ENABLED=false)")
+    tasks = [
+        asyncio.create_task(supervise("twitch", chat.start)),
+        asyncio.create_task(
+            supervise("chat", lambda: chat_loop(chat, brain, camera, assistant, watch))
+        ),
+        asyncio.create_task(supervise("game", lambda: game_loop(chat, brain))),
+    ]
+    if settings.unprompted_enabled:
+        tasks.append(
+            asyncio.create_task(
+                supervise(
+                    "unprompted",
+                    # VISION_AUTO=false: screenshots only when the streamer talks to the bot.
+                    lambda: unprompted_loop(
+                        chat, brain, camera if settings.vision_auto else None
+                    ),
+                )
+            )
+        )
+    else:
+        log.info("spontaneous comments are off: the bot only answers when called")
+    if settings.voice_enabled:
+        lower_process_priority()
+        voice = VoiceListener(
+            settings, lambda text: chat.incoming.put_nowait(voice_message(settings, text))
+        )
+        tasks.append(asyncio.create_task(supervise("voice", voice.run)))
+    else:
+        log.info("voice is off (VOICE_ENABLED=false)")
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await asyncio.wait_for(chat.close(), 5.0)
+        except (TimeoutError, Exception):
+            log.warning("Twitch client did not close cleanly")
+        if camera is not None:
+            camera.close()
+        log.info("dtechbot stopped")
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass

@@ -1,0 +1,156 @@
+"""Settings loaded from environment/.env. All tunables live here."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _get(name: str, default: str | None = None, *, required: bool = False) -> str:
+    value = os.getenv(name, default)
+    if required and not value:
+        raise RuntimeError(f"Missing required setting: {name} (see .env.example)")
+    return value or ""
+
+
+def _num(name: str, default: float, cast: type, lo: float, hi: float) -> float:
+    raw = (os.getenv(name) or "").strip()
+    try:
+        value = cast(raw) if raw else default
+    except ValueError:
+        raise RuntimeError(f"Setting {name} must be a number, got {raw!r}") from None
+    return cast(min(max(value, lo), hi))
+
+
+def _int(name: str, default: int, lo: int = 0, hi: int = 1_000_000) -> int:
+    return int(_num(name, default, int, lo, hi))
+
+
+def _float(name: str, default: float, lo: float = 0.0, hi: float = 86_400.0) -> float:
+    return float(_num(name, default, float, lo, hi))
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    # Twitch
+    client_id: str
+    client_secret: str
+    bot_id: str
+    owner_id: str
+    bot_login: str
+    channel_login: str
+    oauth_port: int
+
+    # LLM (OpenAI-compatible endpoint)
+    llm_base_url: str
+    llm_api_key: str
+    llm_model: str
+    llm_fallback_base_url: str
+    llm_fallback_api_key: str
+    llm_fallback_model: str
+    llm_timeout_s: float
+    llm_max_calls_per_min: int
+    llm_max_calls_per_day: int
+
+    # Behaviour
+    language: str
+    max_words: int
+    max_chars: int
+    min_send_interval_s: float
+    unprompted_min_s: float
+    unprompted_max_s: float
+    mention_cooldown_s: float
+    chat_history_size: int
+
+    log_level: str
+
+    # false: the bot only speaks when someone calls it (no spontaneous comments)
+    unprompted_enabled: bool = False
+    # false: no profanity warnings until the streamer turns them on ("dtechbot, liga os avisos de palavrão")
+    profanity_warn: bool = False
+
+    # Game helper: longer replies to the streamer, optional web search
+    help_max_words: int = 35
+    help_max_chars: int = 300
+    search_api_key: str = ""
+
+    # Voice (Phase 3)
+    voice_enabled: bool = False
+    voice_device: str = ""
+    voice_model: str = "base"
+    voice_language: str = "pt"
+    voice_cpu_threads: int = 2
+    voice_wake_words: tuple[str, ...] = ()
+
+    # Vision (Phase 2)
+    vision_enabled: bool = False
+    vision_auto: bool = True  # also screenshot for spontaneous comments (false: only when asked)
+    obs_host: str = "127.0.0.1"
+    obs_port: int = 4455
+    obs_password: str = ""
+    obs_source: str = ""
+    vision_width: int = 640
+    vision_quality: int = 65
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = (os.getenv(name) or "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on", "sim")
+
+
+def load_settings() -> Settings:
+    return Settings(
+        client_id=_get("TWITCH_CLIENT_ID", required=True),
+        client_secret=_get("TWITCH_CLIENT_SECRET", required=True),
+        bot_id=_get("TWITCH_BOT_ID", required=True),
+        owner_id=_get("TWITCH_OWNER_ID", required=True),
+        bot_login=_get("TWITCH_BOT_LOGIN", "dtechbot").lower(),
+        channel_login=_get("TWITCH_CHANNEL_LOGIN", required=True).lower(),
+        oauth_port=_int("TWITCH_OAUTH_PORT", 4343, 1024, 65535),
+        llm_base_url=_get(
+            "LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"
+        ),
+        llm_api_key=_get("LLM_API_KEY", required=True),
+        llm_model=_get("LLM_MODEL", "gemini-3.5-flash-lite"),
+        llm_fallback_base_url=_get("LLM_FALLBACK_BASE_URL", "https://openrouter.ai/api/v1"),
+        llm_fallback_api_key=_get("LLM_FALLBACK_API_KEY", ""),
+        llm_fallback_model=_get("LLM_FALLBACK_MODEL", ""),
+        llm_timeout_s=_float("LLM_TIMEOUT_S", 8.0, 1.0, 30.0),
+        llm_max_calls_per_min=_int("LLM_MAX_CALLS_PER_MIN", 8, 1, 60),
+        llm_max_calls_per_day=_int("LLM_MAX_CALLS_PER_DAY", 800, 1, 100_000),
+        language=_get("BOT_LANGUAGE", "pt-BR"),
+        max_words=_int("BOT_MAX_WORDS", 20, 3, 60),
+        max_chars=_int("BOT_MAX_CHARS", 200, 20, 500),
+        min_send_interval_s=_float("BOT_MIN_SEND_INTERVAL_S", 20.0, 2.0),
+        unprompted_min_s=_float("BOT_UNPROMPTED_MIN_S", 120.0, 30.0),
+        unprompted_max_s=_float("BOT_UNPROMPTED_MAX_S", 300.0, 30.0),
+        unprompted_enabled=_bool("BOT_UNPROMPTED", False),
+        profanity_warn=_bool("BOT_PROFANITY_WARN", False),
+        mention_cooldown_s=_float("BOT_MENTION_COOLDOWN_S", 8.0, 1.0),
+        chat_history_size=_int("BOT_CHAT_HISTORY_SIZE", 30, 1, 200),
+        log_level=_get("LOG_LEVEL", "INFO"),
+        voice_enabled=_bool("VOICE_ENABLED", True),
+        voice_device=_get("VOICE_DEVICE", ""),
+        voice_model=_get("VOICE_MODEL", "base"),
+        voice_language=_get("VOICE_LANGUAGE", "pt"),
+        voice_cpu_threads=_int("VOICE_CPU_THREADS", 2, 1, 8),
+        help_max_words=_int("BOT_HELP_MAX_WORDS", 35, 5, 80),
+        help_max_chars=_int("BOT_HELP_MAX_CHARS", 300, 50, 500),
+        search_api_key=_get("TAVILY_API_KEY", ""),
+        vision_enabled=_bool("VISION_ENABLED", True),
+        vision_auto=_bool("VISION_AUTO", True),
+        obs_host=_get("OBS_HOST", "127.0.0.1"),
+        obs_port=_int("OBS_PORT", 4455, 1, 65535),
+        obs_password=_get("OBS_PASSWORD", ""),
+        obs_source=_get("OBS_SOURCE", ""),
+        vision_width=_int("VISION_WIDTH", 640, 160, 1280),
+        vision_quality=_int("VISION_QUALITY", 65, 10, 95),
+        voice_wake_words=tuple(
+            w.strip() for w in _get("VOICE_WAKE_WORDS", "").split(",") if w.strip()
+        ),
+    )

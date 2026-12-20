@@ -1,0 +1,34 @@
+# Palavrões que fazem o dtechbot dar um aviso educado no chat (streamer e mods nunca são avisados).
+# Um por linha (palavra ou expressão). Sem acento e minúsculo também funciona. Linhas com # são ignoradas.
+# O dtechbot também nunca usa estas palavras nas próprias mensagens.
+porra
+caralho
+caraio
+krl
+merda
+bosta
+puta
+puto
+putaria
+pqp
+fdp
+filho da puta
+foda
+foder
+fodase
+foda se
+fodido
+vsf
+vai se foder
+vtnc
+tnc
+buceta
+arrombado
+arrombada
+corno
+desgracado
+cacete
+cu
+viado
+otario
+babaca

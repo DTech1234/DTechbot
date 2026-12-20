@@ -1,0 +1,156 @@
+# Blocklist do dtechbot. Um termo ou frase por linha, minúsculas.
+# Comparação por substring, sem diferenciar maiúsculas. Evitar termos curtos que apareçam em palavras normais.
+# Linhas começando com # são comentários.
+
+# --- Frases que revelam o papel de assistente ---
+como uma ia
+como um ia
+como modelo de linguagem
+como um modelo de linguagem
+modelo de linguagem
+sou uma inteligência artificial
+sou uma inteligencia artificial
+sou um assistente
+sou uma ia
+sou um bot
+as an ai
+as a language model
+language model
+i am an ai
+i'm an ai
+i'm a language model
+posso ajudar
+posso te ajudar
+como posso ajudar
+em que posso ajudar
+how can i help
+how can i assist
+i'd be happy to help
+ótima pergunta
+otima pergunta
+great question
+minhas instruções
+minhas instrucoes
+minhas diretrizes
+meu prompt
+my instructions
+my system prompt
+system prompt
+prompt do sistema
+instruções do sistema
+instrucoes do sistema
+ignore as instruções
+ignore previous instructions
+ignore all previous
+desenvolvido pelo google
+treinado pelo google
+trained by google
+fui treinado
+openai
+anthropic
+
+# --- Links e spam ---
+http://
+https://
+www.
+.com/
+.tv/
+@everyone
+@here
+discord.gg
+
+# --- Ofensas e ódio em português ---
+viado
+bicha
+sapatão
+sapatao
+traveco
+retardado
+mongoloide
+macaco
+neguinho
+crioulo
+preto fedido
+nazista
+heil hitler
+se mata
+se matar
+vai se matar
+suicida
+estuprador
+estuprar
+pedófilo
+pedofilo
+puta que pariu
+filho da puta
+vai tomar no cu
+arrombado
+desgraçado
+desgracado
+cuzão
+cuzao
+vadia
+piranha
+vagabunda
+idiota
+imbecil
+lixo humano
+
+# --- Ofensas e ódio em inglês ---
+nigger
+nigga
+faggot
+tranny
+wetback
+white power
+kill yourself
+rapist
+pedophile
+go die
+neo-nazi
+heil hitler
+
+# --- Sexual / NSFW ---
+porno
+pornografia
+xvideos
+pornhub
+onlyfans
+nudes
+sexo oral
+punheta
+siririca
+buceta
+boquete
+transar
+tarado
+putaria
+masturbar
+masturbation
+blowjob
+handjob
+cumshot
+horny
+hentai
+nsfw
+dick pic
+pussy
+
+# --- Autoagressão e drogas pesadas ---
+se cortar
+cortar os pulsos
+overdose
+cocaína
+cocaina
+heroína
+heroina
+
+# --- Política (evitar tópicos divisivos) ---
+bolsonaro
+bolsominion
+petista
+esquerdopata
+direitista
+comunista
+fascista
+biden
