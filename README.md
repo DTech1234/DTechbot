@@ -8,6 +8,7 @@ The bot speaks **Portuguese (pt-BR)** and is tuned for RPG streams. It is friend
 
 - **💬 Chat replies.** Answers `@dtechbot` mentions with short, casual messages (under ~20 words), with cooldowns and a send-rate guard well below Twitch's limits.
 - **🎙️ Voice wake word.** Say "dtechbot" into your mic and it answers in chat in about 1 s. Speech is transcribed **locally** on the CPU with faster-whisper, and no audio leaves your PC.
+- **🔊 Spoken replies.** It can answer out loud instead of (or as well as) typing in chat, with a natural pt-BR neural voice (edge-tts). OBS puts the voice on stream, and the bot mutes its own mic listening while it talks.
 - **👀 Vision on demand.** When you ask it something like "que boss é esse?", it takes one small OBS screenshot (640×360 JPEG) and sends it to the AI. Dark, loading or unchanged frames are skipped.
 - **🔎 Game helper.** For exact facts (drops, builds, locations) it searches the web with Tavily and answers from the results instead of making things up.
 - **🛠️ Stream assistant (streamer only, by voice or chat):**
@@ -101,6 +102,8 @@ All settings live in `.env`. Some useful ones:
 | `VISION_ENABLED` | `true` | OBS screenshots (needs `OBS_PASSWORD`) |
 | `BOT_UNPROMPTED` | `false` | Allow spontaneous comments every few minutes |
 | `BOT_PROFANITY_WARN` | `false` | Warn viewers who swear (can also be toggled live by voice) |
+| `BOT_REPLY_MODE` | `chat` | `chat`, `voice` (speak only) or `both` |
+| `TTS_VOICE` | `pt-BR-AntonioNeural` | Or `pt-BR-FranciscaNeural` |
 | `TAVILY_API_KEY` | empty | Enables web search for game questions |
 | `LLM_MAX_CALLS_PER_DAY` | `800` | Daily AI call budget |
 
@@ -111,6 +114,7 @@ The persona (system prompt, style guide, jokes, blocklists and voice vocabulary)
 | Command | Purpose |
 |---|---|
 | `scripts\voice_test.py` | Test the mic and wake word (no Twitch, no AI) |
+| `scripts\tts_test.py` | Say one line out loud with the bot's voice (`--devices` lists outputs) |
 | `scripts\vision_test.py` | Take one OBS screenshot and ask the AI about it (saves `logs/vision_test.jpg`) |
 | `scripts\usage.py` | AI calls/tokens today and this month, plus Tavily credits |
 | `python -m pytest -q` | Run the test suite |

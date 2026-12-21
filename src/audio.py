@@ -166,6 +166,11 @@ class SpeechSegmenter:
                 out.append(utt)
         return out
 
+    def reset(self) -> None:
+        """Forget the current utterance (e.g. the mic is muted while the bot speaks)."""
+        self._reset()
+        self._pre.clear()
+
     def _reset(self) -> None:
         self._speaking = False
         self._buf = []
@@ -214,8 +219,10 @@ class VoiceListener:
         on_wake: Callable[[str], None],
         *,
         on_transcript: Callable[[str, bool], None] | None = None,
+        muted: Callable[[], bool] | None = None,
     ) -> None:
         self._s = settings
+        self._muted = muted  # True while the bot itself is talking: ignore the mic
         self._on_wake = on_wake
         self._on_transcript = on_transcript
         self._model: Any = None
@@ -278,6 +285,9 @@ class VoiceListener:
         with stream:
             while True:
                 data = await queue.get()
+                if self._muted is not None and self._muted():
+                    segmenter.reset()  # drop anything half-heard (likely the bot's own voice)
+                    continue
                 for utt in segmenter.feed(data):
                     audio = resample(utt, rate)
                     try:

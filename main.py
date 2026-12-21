@@ -19,6 +19,7 @@ from src.models import ChatMessage
 from src.search import TavilySearch
 from src.usage import UsageMeter
 from src.twitch_bot import TwitchChat
+from src.tts import Mouth, build_speaker
 from src.vision import FrameGate, ObsCamera, thumbnail
 
 log = logging.getLogger("dtechbot")
@@ -98,7 +99,9 @@ async def chat_loop(
     camera: ObsCamera | None = None,
     assistant: Assistant | None = None,
     watch: ProfanityWatch | None = None,
+    mouth: Mouth | None = None,
 ) -> None:
+    out = mouth or chat  # replies: chat, voice or both (BOT_REPLY_MODE)
     while True:
         msg = await chat.incoming.get()
         brain.observe(msg)
@@ -107,7 +110,7 @@ async def chat_loop(
             # "confirma" / "cancela" for a staged timeout (typed or by voice)
             answer = await assistant.handle_pending(msg)
             if answer:
-                await chat.send(answer, priority=True)
+                await out.send(answer, priority=True)
                 continue
         if watch is not None and msg.is_broadcaster and brain.is_addressed(msg):
             # "dtechbot, liga/desliga os avisos de palavrão": no LLM call needed
@@ -115,7 +118,7 @@ async def chat_loop(
             if toggle is not None:
                 watch.enabled = toggle
                 log.info("profanity warnings %s by the streamer", "on" if toggle else "off")
-                await chat.send(
+                await out.send(
                     "Beleza, vou avisar quem soltar palavrão no chat! 🛡️" if toggle
                     else "Fechado, não vou mais comentar os palavrões do chat. 🤐",
                     priority=True,
@@ -143,7 +146,7 @@ async def chat_loop(
         if camera is not None and msg.is_broadcaster:
             image = await camera.grab(MENTION_GRAB_TIMEOUT_S)
         try:
-            notify = (lambda text: chat.send(text, priority=True)) if priority else None
+            notify = (lambda text: out.send(text, priority=True)) if priority else None
             act = assistant.run if (assistant is not None and priority) else None
             reply = await asyncio.wait_for(
                 brain.respond_to(msg, image, notify, act), REPLY_DEADLINE_S
@@ -159,7 +162,7 @@ async def chat_loop(
         if wait > 0:
             await asyncio.sleep(wait)
         log.info("reply to %s: %s", msg.author_login, reply)
-        await chat.send(reply, priority=priority)
+        await out.send(reply, priority=priority)
 
 
 async def unprompted_loop(
@@ -167,7 +170,9 @@ async def unprompted_loop(
     brain: Brain,
     camera: ObsCamera | None = None,
     gate: FrameGate | None = None,
+    mouth: Mouth | None = None,
 ) -> None:
+    out = mouth or chat
     gate = gate or FrameGate()
     loop = asyncio.get_running_loop()
     next_grab = 0.0
@@ -195,7 +200,7 @@ async def unprompted_loop(
             continue
         if text and chat.incoming.empty():
             log.info("unprompted: %s", text)
-            await chat.send(text)
+            await out.send(text)
 
 
 async def game_loop(chat: TwitchChat, brain: Brain, every_s: float = GAME_REFRESH_S) -> None:
@@ -239,16 +244,27 @@ async def run() -> None:
     log.info("profanity warnings are %s", "on" if watch.enabled else "off (ask the bot to turn them on)")
     log.info("web search is %s", "on" if settings.search_api_key else "off (no TAVILY_API_KEY)")
 
+    speaker = None
+    if settings.reply_mode != "chat":
+        speaker = build_speaker(settings)
+        log.info(
+            "spoken replies on (%s, voice %s); add the bot's python.exe to OBS as Application Audio Capture",
+            settings.reply_mode, settings.tts_voice,
+        )
+    mouth = Mouth(chat, speaker, settings.reply_mode)
+
     camera = ObsCamera(settings) if settings.vision_enabled else None
     if camera is None:
         log.info("vision is off (VISION_ENABLED=false)")
     tasks = [
         asyncio.create_task(supervise("twitch", chat.start)),
         asyncio.create_task(
-            supervise("chat", lambda: chat_loop(chat, brain, camera, assistant, watch))
+            supervise("chat", lambda: chat_loop(chat, brain, camera, assistant, watch, mouth))
         ),
         asyncio.create_task(supervise("game", lambda: game_loop(chat, brain))),
     ]
+    if speaker is not None:
+        tasks.append(asyncio.create_task(supervise("tts", speaker.run)))
     if settings.unprompted_enabled:
         tasks.append(
             asyncio.create_task(
@@ -256,7 +272,7 @@ async def run() -> None:
                     "unprompted",
                     # VISION_AUTO=false: screenshots only when the streamer talks to the bot.
                     lambda: unprompted_loop(
-                        chat, brain, camera if settings.vision_auto else None
+                        chat, brain, camera if settings.vision_auto else None, mouth=mouth
                     ),
                 )
             )
@@ -265,8 +281,11 @@ async def run() -> None:
         log.info("spontaneous comments are off: the bot only answers when called")
     if settings.voice_enabled:
         lower_process_priority()
+        muted = (lambda: speaker.speaking) if (speaker is not None and settings.tts_mute_mic) else None
         voice = VoiceListener(
-            settings, lambda text: chat.incoming.put_nowait(voice_message(settings, text))
+            settings,
+            lambda text: chat.incoming.put_nowait(voice_message(settings, text)),
+            muted=muted,
         )
         tasks.append(asyncio.create_task(supervise("voice", voice.run)))
     else:

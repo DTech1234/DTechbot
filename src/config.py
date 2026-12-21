@@ -95,12 +95,42 @@ class Settings:
     vision_width: int = 640
     vision_quality: int = 65
 
+    # Spoken replies (edge-tts). reply_mode: chat | voice | both
+    reply_mode: str = "chat"
+    tts_voice: str = "pt-BR-AntonioNeural"
+    tts_rate: str = "+10%"
+    tts_volume: str = "+0%"
+    tts_device: str = ""
+    tts_mute_mic: bool = True  # ignore the mic while the bot talks (no headphones = it hears itself)
+
 
 def _bool(name: str, default: bool) -> bool:
     raw = (os.getenv(name) or "").strip().lower()
     if not raw:
         return default
     return raw in ("1", "true", "yes", "on", "sim")
+
+
+def _choice(name: str, default: str, options: tuple[str, ...]) -> str:
+    raw = (os.getenv(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw not in options:
+        raise RuntimeError(f"Setting {name} must be one of {', '.join(options)}, got {raw!r}")
+    return raw
+
+
+def _signed_pct(name: str, default: str) -> str:
+    """edge-tts wants '+10%' / '-5%'. Accept '10', '10%', '+10%'."""
+    raw = (os.getenv(name) or "").strip().replace(" ", "")
+    if not raw:
+        return default
+    num = raw.rstrip("%")
+    try:
+        value = max(-50, min(100, int(num)))
+    except ValueError:
+        raise RuntimeError(f"Setting {name} must be a percentage like +10%, got {raw!r}") from None
+    return f"{value:+d}%"
 
 
 def load_settings() -> Settings:
@@ -150,6 +180,12 @@ def load_settings() -> Settings:
         obs_source=_get("OBS_SOURCE", ""),
         vision_width=_int("VISION_WIDTH", 640, 160, 1280),
         vision_quality=_int("VISION_QUALITY", 65, 10, 95),
+        reply_mode=_choice("BOT_REPLY_MODE", "chat", ("chat", "voice", "both")),
+        tts_voice=_get("TTS_VOICE", "pt-BR-AntonioNeural"),
+        tts_rate=_signed_pct("TTS_RATE", "+10%"),
+        tts_volume=_signed_pct("TTS_VOLUME", "+0%"),
+        tts_device=_get("TTS_DEVICE", ""),
+        tts_mute_mic=_bool("TTS_MUTE_MIC", True),
         voice_wake_words=tuple(
             w.strip() for w in _get("VOICE_WAKE_WORDS", "").split(",") if w.strip()
         ),
