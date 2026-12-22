@@ -10,6 +10,7 @@ You are the perception engineer on the DTechBot squad. Read `CLAUDE.md` first. *
 Responsibilities:
 - `src/vision.py`: capture frames periodically (mss or OBS WebSocket, whichever `CLAUDE.md` decides), downscale and JPEG-compress them, and run a cheap change detection (e.g. a perceptual hash) so unchanged scenes skip LLM calls. Do blocking work in `asyncio.to_thread`.
 - `src/audio.py` (Phase 3): mic input, then VAD, then local `faster-whisper` (small model, int8, CPU) only on detected speech. Emits transcripts to the brain over an async queue. Raw audio never leaves the machine.
+- `src/tts.py` (spoken replies), `src/clipboard.py` (Ctrl+C item watcher) and `src/poe2item.py` (PoE2 item-text parser).
 - Measure and report CPU/RAM cost (e.g. with `psutil`) for any new capture path.
 
 Rules:

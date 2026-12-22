@@ -1,0 +1,350 @@
+"""Ctrl+C item checks: parsing, trade queries, verdicts, clipboard watcher, coach memory."""
+from __future__ import annotations
+
+import asyncio
+
+from src.brain import Brain
+from src.budget import CallBudget
+from src.clipboard import watch_items
+from src.loot import LootAdvisor, describe
+from src.poe2item import Item, Mod, looks_like_item, parse_item
+from src.prices import PriceBook, _slim
+from src.trade import Listing, RateGate, TradeClient, TradeResult, build_stat_index, estimate, norm_stat
+from tests.conftest import FakeProvider, chat, make_settings
+
+RING_ADVANCED = """Item Class: Rings
+Rarity: Rare
+Rune Loop
+Prismatic Ring
+--------
+Requires: Level 45
+--------
+Item Level: 79
+--------
+{ Implicit Modifier — Elemental, Fire, Cold, Lightning, Resistance }
++8(7-10)% to all Elemental Resistances
+--------
+{ Prefix Modifier "Vaporous" (Tier: 3) — Defences }
++143(124-151) to Evasion Rating
+{ Suffix Modifier "of Warmth" (Tier: 1) — Mana }
+8(8-12)% increased Mana Regeneration Rate
+5% increased Light Radius
+{ Suffix Modifier "of the Penguin" (Tier: 2) — Elemental, Cold, Resistance }
++15(11-15)% to Cold Resistance
+"""
+
+ARMOUR = """Item Class: Body Armours
+Rarity: Rare
+Hate Pelt
+Soldier Cuirass
+--------
+Quality: +20% (augmented)
+Armour: 3075 (augmented)
+--------
+Requires: Level 65, 121 (unmet) Str
+--------
+Sockets: S S S
+--------
+Item Level: 80
+--------
+54% increased Armour, Evasion and Energy Shield (rune)
+--------
+103% increased Armour
++70 to Armour
+41% increased Armour
++256 to Armour (desecrated)
+48% reduced Duration of Bleeding on You
+--------
+Corrupted
+--------
+Note: ~b/o 10 divine
+"""
+
+MAGIC = """Item Class: Rings
+Rarity: Magic
+Chilled Ruby Ring of the Brute
+--------
+Requires: Level 8
+--------
+Item Level: 10
+--------
++20% to Fire Resistance (implicit)
+--------
+Adds 3 to 7 Cold damage to Attacks
++6 to Strength
+"""
+
+UNIQUE = """Item Class: Gloves
+Rarity: Unique
+Painter's Servant
+Torn Gloves
+--------
+Energy Shield: 9
+--------
+Item Level: 20
+--------
+Gain 7% of Elemental Damage as Extra Cold Damage
+--------
+Bloodshed on the crimson shores,
+longing for the endless sea.
+"""
+
+CURRENCY = """Item Class: Stackable Currency
+Rarity: Currency
+Chaos Orb
+--------
+Stack Size: 1,234/5,000
+"""
+
+STATS = {"result": [
+    {"id": "explicit", "entries": [
+        {"id": "explicit.life", "text": "# to maximum Life"},
+        {"id": "explicit.armour_pct", "text": "#% increased Armour"},
+        {"id": "explicit.armour", "text": "# to Armour"},
+        {"id": "explicit.bleed", "text": "#% increased Duration of Bleeding on You"},
+        {"id": "explicit.evasion", "text": "# to Evasion Rating"},
+        {"id": "explicit.cold", "text": "+#% to Cold Resistance"},
+        {"id": "explicit.manaregen", "text": "#% increased Mana Regeneration Rate"},
+        {"id": "explicit.light", "text": "#% increased Light Radius"},
+    ]},
+    {"id": "desecrated", "entries": [{"id": "desecrated.armour", "text": "# to Armour"}]},
+]}
+
+
+# ----- parsing ------------------------------------------------------------------
+def test_parse_advanced_rare() -> None:
+    item = parse_item(RING_ADVANCED)
+    assert (item.item_class, item.rarity, item.name, item.base) == ("Rings", "Rare", "Rune Loop", "Prismatic Ring")
+    assert item.item_level == 79
+    assert item.mods[0] == Mod("+8% to all Elemental Resistances", "implicit", 0)
+    assert Mod("+143 to Evasion Rating", "explicit", 3) in item.mods
+    # a header covers every line below it until the next header
+    assert Mod("5% increased Light Radius", "explicit", 1) in item.mods
+    assert item.mods[1].template == "+# to Evasion Rating" and item.mods[1].values == [143.0]
+
+
+def test_parse_plain_rare_flags_and_kinds() -> None:
+    item = parse_item(ARMOUR)
+    assert item.quality == 20 and item.sockets == 3 and item.corrupted
+    kinds = {m.text: m.kind for m in item.mods}
+    assert kinds["54% increased Armour, Evasion and Energy Shield"] == "rune"
+    assert kinds["+256 to Armour"] == "desecrated"
+    assert "Note: ~b/o 10 divine" not in kinds and "Corrupted" not in kinds
+
+
+def test_parse_magic_unique_currency() -> None:
+    magic = parse_item(MAGIC)
+    assert magic.name == magic.base == "Chilled Ruby Ring of the Brute"
+    assert [m.kind for m in magic.mods] == ["implicit", "explicit", "explicit"]
+    assert parse_item(UNIQUE).name == "Painter's Servant"
+    cur = parse_item(CURRENCY)
+    assert (cur.rarity, cur.name, cur.stack, cur.mods) == ("Currency", "Chaos Orb", 1234, [])
+
+
+def test_not_an_item() -> None:
+    assert not looks_like_item("minha senha é 123")
+    assert parse_item("Rarity:") is None
+    assert parse_item("") is None
+
+
+# ----- trade queries ---------------------------------------------------------------
+def _client(tmp_path) -> TradeClient:
+    t = TradeClient("Conquerors", data_dir=tmp_path)
+    t._stats = build_stat_index(STATS)
+    t._currency = {"exalted": "Exalted Orb", "divine": "Divine Orb"}
+    return t
+
+
+def test_norm_stat() -> None:
+    assert norm_stat("+#% to Cold Resistance") == norm_stat("#% to cold resistance")
+
+
+def test_query_sums_repeated_stats_and_skips_noise(tmp_path) -> None:
+    t = _client(tmp_path)
+    q, matched = t._query(parse_item(ARMOUR), strict=True)
+    filters = {f["id"]: f.get("value") for f in q["query"]["stats"][0]["filters"]}
+    assert filters["explicit.armour_pct"] == {"min": int(144 * 0.85)}  # 103% + 41%
+    assert filters["explicit.armour"] == {"min": int(326 * 0.85)}  # desecrated counts as explicit
+    assert filters["explicit.bleed"] is None  # 'reduced' listed as negative 'increased'
+    assert not any("rune" in k for k in filters)  # runes are player-added
+    assert q["query"]["filters"]["type_filters"]["filters"]["category"] == {"option": "armour.chest"}
+    assert matched == 3
+
+    ring_q, _ = t._query(parse_item(RING_ADVANCED), strict=False)
+    ids = [f["id"] for f in ring_q["query"]["stats"][0]["filters"]]
+    assert "explicit.light" not in ids  # nobody pays for Light Radius
+    assert ring_q["query"]["stats"][0]["type"] == "count"
+
+
+def test_unique_query_by_name(tmp_path) -> None:
+    q, _ = _client(tmp_path)._query(parse_item(UNIQUE), strict=True)
+    assert q["query"]["name"] == "Painter's Servant" and q["query"]["type"] == "Torn Gloves"
+
+
+def test_rate_gate_follows_site_rules() -> None:
+    now = [0.0]
+    gate = RateGate("3:10:60", clock=lambda: now[0])
+    gate.record({})
+    assert gate.wait_s() == 0
+    gate.record({})
+    assert gate.wait_s() > 9  # keeps one hit of headroom
+    now[0] = 11.0
+    assert gate.wait_s() == 0
+    gate.record({"X-Rate-Limit-Ip": "1:5:60"})
+    assert gate.wait_s() > 4
+    gate.block(30)
+    assert gate.wait_s() >= 30
+
+
+def test_estimate_uses_cheapest_few() -> None:
+    assert estimate([4, 7, 30, 300, 300]) == (7, 4)
+    assert estimate([]) is None
+
+
+# ----- verdicts --------------------------------------------------------------------
+def _prices(tmp_path) -> PriceBook:
+    book = PriceBook(cache_path=tmp_path / "p.json")
+    book._bodies = {
+        "exchange:Currency": _slim({
+            "core": {"rates": {"exalted": 300.0}},
+            "items": [{"id": "d", "name": "Divine Orb"}, {"id": "c", "name": "Chaos Orb"},
+                      {"id": "e", "name": "Exalted Orb"}, {"id": "g", "name": "Greater Essence of Ice"}],
+            "lines": [{"id": "d", "primaryValue": 1.0}, {"id": "c", "primaryValue": 0.04},
+                      {"id": "e", "primaryValue": 1 / 300}, {"id": "g", "primaryValue": 0.01}],
+        }),
+        "stash:UniqueArmours": _slim({"lines": [
+            {"name": "Painter's Servant", "baseType": "Torn Gloves", "primaryValue": 0.001, "listingCount": 30},
+            {"name": "Temporalis", "baseType": "Silk Robe", "primaryValue": 2.0, "listingCount": 3},
+        ]}),
+    }
+    book._rebuild()
+    return book
+
+
+class FakeTrade:
+    def __init__(self, result: TradeResult | None) -> None:
+        self.result = result
+        self.calls: list[Item] = []
+
+    async def price(self, item: Item) -> TradeResult | None:
+        self.calls.append(item)
+        return self.result
+
+
+def _ex(*amounts) -> list[Listing]:
+    return [Listing(a, "Exalted Orb") for a in amounts]
+
+
+async def test_rare_worth_selling(tmp_path) -> None:
+    trade = FakeTrade(TradeResult(40, _ex(12, 15, 18, 40) + [Listing(1, "Divine Orb")], 4))
+    v = await LootAdvisor(_prices(tmp_path), trade, 5).check(parse_item(RING_ADVANCED))
+    assert v.action == "sell_trade" and v.value_ex == 15
+    assert "Anuncia por uns 15 exalted" in v.text and "de 12 exalted a 1 divine" in v.text
+
+
+async def test_cheap_rare_with_quality_goes_to_salvage(tmp_path) -> None:
+    v = await LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(90, _ex(1, 1, 2), 3)), 5).check(parse_item(ARMOUR))
+    assert v.action == "salvage" and "Salvage Bench" in v.text and "qualidade e os sockets" in v.text
+
+
+async def test_cheap_magic_disenchants(tmp_path) -> None:
+    v = await LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(9, _ex(1), 2)), 5).check(parse_item(MAGIC))
+    assert v.action == "disenchant" and "Transmutation Shards" in v.text
+
+
+async def test_no_similar_with_high_tiers(tmp_path) -> None:
+    v = await LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(0, [], 4)), 5).check(parse_item(RING_ADVANCED))
+    assert v.action == "sell_trade" and "2 atributos de tier alto" in v.text
+
+
+async def test_trade_down_is_honest(tmp_path) -> None:
+    v = await LootAdvisor(_prices(tmp_path), FakeTrade(None), 5).check(parse_item(MAGIC))
+    assert v.text.startswith("Não consegui o preço agora")
+
+
+async def test_unique_from_poe_ninja(tmp_path) -> None:
+    trade = FakeTrade(None)
+    advisor = LootAdvisor(_prices(tmp_path), trade, 5)
+    cheap = await advisor.check(parse_item(UNIQUE))
+    assert cheap.action == "disenchant" and "Chance Shards" in cheap.text and not trade.calls
+    temporalis = parse_item(UNIQUE.replace("Painter's Servant", "Temporalis").replace("Torn Gloves", "Silk Robe"))
+    v = await advisor.check(temporalis)
+    assert v.action == "sell_trade" and "2 divine" in v.text and "preço incerto" in v.text
+
+
+async def test_currency_stack(tmp_path) -> None:
+    advisor = LootAdvisor(_prices(tmp_path), None, 5)
+    chaos = await advisor.check(parse_item(CURRENCY))
+    assert chaos.action == "keep" and "moeda de troca" in chaos.text  # base currency is money
+    essence = parse_item(CURRENCY.replace("Chaos Orb", "Greater Essence of Ice").replace("1,234", "3"))
+    v = await advisor.check(essence)
+    assert v.action == "sell_exchange" and "Currency Exchange" in v.text and "cada um ~3 exalted" in v.text
+    unknown = await advisor.check(parse_item(CURRENCY.replace("Chaos Orb", "Orb of Nowhere")))
+    assert unknown.action == "unknown"
+
+
+async def test_unidentified_rare(tmp_path) -> None:
+    text = RING_ADVANCED.replace("Item Level: 79", "Item Level: 79\n--------\nUnidentified")
+    v = await LootAdvisor(_prices(tmp_path), FakeTrade(None), 5).check(parse_item(text))
+    assert v.action == "identify"
+
+
+# ----- clipboard watcher -------------------------------------------------------------
+class FakeClipboard:
+    available = True
+
+    def __init__(self, texts: list[str]) -> None:
+        self.texts = texts
+        self.seq = 0
+
+    def sequence(self) -> int:
+        if self.texts and self.seq < 50:
+            self.seq += 1
+        return self.seq
+
+    def read_text(self) -> str | None:
+        return self.texts.pop(0) if self.texts else None
+
+
+async def test_watcher_only_passes_items() -> None:
+    got: list[str] = []
+    clip = FakeClipboard(["senha secreta", RING_ADVANCED, RING_ADVANCED, MAGIC])
+
+    async def on_item(text: str) -> None:
+        got.append(text)
+
+    task = asyncio.create_task(watch_items(on_item, clip, poll_s=0.001))
+    for _ in range(200):
+        await asyncio.sleep(0.001)
+        if not clip.texts:
+            break
+    await asyncio.sleep(0.01)
+    task.cancel()
+    assert got == [RING_ADVANCED, MAGIC]  # not the password; the repeat copy skipped
+
+
+# ----- coach memory --------------------------------------------------------------------
+async def test_coach_sees_last_item(clock) -> None:
+    provider = FakeProvider(["Serve sim, tem resistência!"])
+    brain = Brain(
+        make_settings(coach_max_words=60, coach_max_chars=450), provider,
+        CallBudget(8, 800, clock), clock, persona="p", blocklist=(),
+        prices=_prices_ready(),
+    )
+    brain.game = "Path of Exile 2"
+    item = parse_item(RING_ADVANCED)
+    from src.loot import Verdict
+    brain.remember_item(describe(item, Verdict("disenchant", "Desencanta.")))
+    await brain.respond_to(chat("dtechbot, esse anel serve pra mim?", login="streamer", is_broadcaster=True))
+    prompt = provider.calls[0][1]
+    assert "Último item que o streamer copiou" in prompt and "Rune Loop" in prompt
+    assert "+15% to Cold Resistance (explicit, tier 2)" in prompt
+    clock.advance(400)
+    await brain.respond_to(chat("dtechbot, e agora?", login="streamer", is_broadcaster=True))
+    assert "Último item" not in provider.calls[-1][1]  # forgotten after 5 min
+
+
+def _prices_ready() -> PriceBook:
+    import tempfile
+    from pathlib import Path
+    return _prices(Path(tempfile.mkdtemp()))

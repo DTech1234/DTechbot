@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 
 TAVILY_URL = "https://api.tavily.com/search"
 MAX_RESULT_CHARS = 1_500
+EXCLUDED_DOMAINS = ("maxroll.gg",)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -57,6 +58,8 @@ class TavilySearch:
             "search_depth": "basic",  # 1 credit
             "max_results": 3,
             "include_answer": True,
+            # Maxroll forbids automated retrieval / RAG of its content (robots.txt, 2026-12-21).
+            "exclude_domains": list(EXCLUDED_DOMAINS),
         }
         try:
             async with aiohttp.ClientSession(timeout=self._timeout) as session:

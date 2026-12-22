@@ -77,6 +77,18 @@ class Settings:
     help_max_chars: int = 300
     search_api_key: str = ""
 
+    # Path of Exile 2 coach (local poe2db snapshot + poe.ninja prices)
+    coach_max_words: int = 60
+    coach_max_chars: int = 450
+    poe2_prices: bool = True
+    poe_ninja_league: str = ""  # empty: the current challenge league
+    poe_ninja_contact: str = ""  # poe.ninja asks API users for a contact in the User-Agent
+    # Item checks: Ctrl+C over an item in game -> sell / disenchant / salvage
+    loot_check: bool = True
+    loot_min_sell_exalted: float = 5.0  # below this an item isn't worth listing
+    loot_reply: str = ""  # chat | voice | both; empty = same as reply_mode
+    poe_trade_contact: str = ""  # optional contact in the trade-site User-Agent
+
     # Voice (Phase 3)
     voice_enabled: bool = False
     voice_device: str = ""
@@ -172,6 +184,15 @@ def load_settings() -> Settings:
         help_max_words=_int("BOT_HELP_MAX_WORDS", 35, 5, 80),
         help_max_chars=_int("BOT_HELP_MAX_CHARS", 300, 50, 500),
         search_api_key=_get("TAVILY_API_KEY", ""),
+        coach_max_words=_int("BOT_COACH_MAX_WORDS", 60, 10, 90),
+        coach_max_chars=_int("BOT_COACH_MAX_CHARS", 450, 100, 500),
+        poe2_prices=_bool("POE2_PRICES", True),
+        poe_ninja_league=_get("POE_NINJA_LEAGUE", ""),
+        poe_ninja_contact=_get("POE_NINJA_CONTACT", ""),
+        loot_check=_bool("LOOT_CHECK", True),
+        loot_min_sell_exalted=_float("LOOT_MIN_SELL_EXALTED", 5.0, 0.0, 100_000.0),
+        loot_reply=_choice("LOOT_REPLY", "", ("", "chat", "voice", "both")),
+        poe_trade_contact=_get("POE_TRADE_CONTACT", ""),
         vision_enabled=_bool("VISION_ENABLED", True),
         vision_auto=_bool("VISION_AUTO", True),
         obs_host=_get("OBS_HOST", "127.0.0.1"),

@@ -1,6 +1,6 @@
 # DTechBot 🤖🎮
 
-Um companheiro de IA leve para um único canal da Twitch. Ele fica no chat como um viewer animado: responde quando você chama por voz ou pelo chat, olha a sua gameplay pelo OBS, pesquisa na internet informações do jogo e cuida de algumas tarefas de moderação. Tudo isso sem deixar o jogo ou a live mais pesados.
+Um companheiro de IA leve para um único canal da Twitch. Ele fica no chat como um viewer animado: responde quando você chama por voz ou pelo chat (escrevendo ou falando), olha a sua gameplay pelo OBS, pesquisa na internet informações do jogo e cuida de algumas tarefas de moderação. No Path of Exile 2 ele vira coach e diz o que fazer com cada item que você copia. Tudo isso sem deixar o jogo ou a live mais pesados.
 
 O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpático e engraçado, e nunca deixa uma menção sem resposta: quando não tem nada útil para dizer, conta uma piada gamer.
 
@@ -11,6 +11,8 @@ O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpá
 - **🔊 Resposta falada.** Ele pode responder em voz alta em vez de escrever no chat (ou fazer as duas coisas), com uma voz neural natural em pt-BR (edge-tts). O OBS coloca a voz na live, e o bot para de ouvir o microfone enquanto fala, para não se chamar sozinho.
 - **👀 Visão quando você pede.** Quando você pergunta algo como "que boss é esse?", ele tira um print pequeno do OBS (JPEG 640×360) e manda para a IA. Telas pretas, de carregamento ou que não mudaram são ignoradas.
 - **🔎 Ajudante de jogo.** Para dados exatos (drops, builds, localizações) ele pesquisa na internet com o Tavily e responde com base nos resultados, em vez de inventar.
+- **🧙 Coach de Path of Exile 2.** Quando a categoria da live é Path of Exile 2, ele responde como um jogador experiente, consultando uma base local com os dados do jogo (uniques, gemas de skill e suporte, passivas, keystones, ascendências) tirada do [poe2db.tw](https://poe2db.tw), e os preços atuais do [poe.ninja](https://poe.ninja). Sabe dizer quanto vale um item, o que vale a pena vender e quais suportes combinam com uma skill. Monte a base uma vez com `scripts\build_poe2_kb.py`.
+- **💰 Checagem de itens do PoE2.** Aperte Ctrl+C sobre um item no jogo (Ctrl+Alt+C mostra também os tiers) e o bot diz na hora o que fazer: anunciar no trade e por quanto, vender no Currency Exchange, desencantar no vendedor (shards) ou reciclar no Salvage Bench. Usa o poe.ninja para moedas, gemas e uniques, e a busca oficial do trade para itens raros. Cliente do jogo em inglês. Ajustes em `LOOT_CHECK`, `LOOT_MIN_SELL_EXALTED` e `LOOT_REPLY`.
 - **🛠️ Assistente da live (só o streamer, por voz ou chat):**
   - mudar o título da live ou a categoria do jogo
   - fixar ou desfixar uma mensagem ("fixa que fui almoçar")
@@ -26,11 +28,14 @@ O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpá
  Microfone ──► VAD local + faster-whisper ──┐
                                             │  (palavra de chamada "dtechbot")
  Chat da Twitch (EventSub) ─────────────────┼──► Cérebro ──► IA (Gemini / OpenRouter)
-                                            │       │              │
- Print do OBS (quando pedido) ──────────────┘       │      pesquisa Tavily (opcional)
+                                            │    ▲  │          │
+ Print do OBS (quando pedido) ──────────────┘    │  │   pesquisa Tavily (opcional)
+ PoE2: poe2db (local) + poe.ninja ───────────────┘  │
                                                     ▼
                      Filtro de segurança ──► Limite de envio ──┬──► Chat da Twitch (Helix)
                                                                └──► Voz (edge-tts) ──► OBS
+
+ PoE2: Ctrl+C num item ──► leitor de itens ──► veredito (poe.ninja + trade oficial) ──► chat ou voz
 ```
 
 Tudo roda em um único event loop do `asyncio`. O trabalho que trava (prints, Whisper) roda em threads, e cada tarefa longa é supervisionada: uma chamada de API que falha ou uma queda de rede nunca derruba o bot no meio da live. Há um diagrama interativo em [docs/architecture-flow.html](docs/architecture-flow.html).
@@ -46,6 +51,8 @@ Tudo roda em um único event loop do `asyncio`. O trabalho que trava (prints, Wh
 | Ouvir | `faster-whisper` (`base`, int8, CPU) + `sounddevice` |
 | Falar | `edge-tts` (vozes neurais da Microsoft, grátis) |
 | Pesquisa na web | Tavily (1.000 créditos grátis por mês) |
+| Dados do PoE2 | Cópia local do [poe2db.tw](https://poe2db.tw) (CC BY-NC-SA) + preços do [poe.ninja](https://poe.ninja) |
+| Checagem de itens | Área de transferência do Windows (ctypes) + busca oficial do trade (`pathofexile.com/trade2`) |
 
 ## Como começar
 
@@ -113,6 +120,10 @@ Todas as configurações ficam no `.env`. Algumas úteis:
 | `TTS_MUTE_MIC` | `true` | Ignora o microfone enquanto o bot fala; use `false` se usa fone |
 | `TAVILY_API_KEY` | vazio | Liga a pesquisa na internet para perguntas sobre o jogo |
 | `LLM_MAX_CALLS_PER_DAY` | `800` | Limite diário de chamadas à IA |
+| `POE_NINJA_CONTACT` | vazio | Contato (e-mail ou Discord) que o poe.ninja pede para usar a API de preços |
+| `LOOT_CHECK` | `true` | Checagem de itens do PoE2 com Ctrl+C |
+| `LOOT_MIN_SELL_EXALTED` | `5` | Abaixo deste valor (em Exalted Orbs) o bot manda desencantar ou reciclar |
+| `LOOT_REPLY` | vazio | Onde sai o veredito: `chat`, `voice` ou `both` (vazio = igual ao `BOT_REPLY_MODE`) |
 
 A personalidade do bot (prompt, guia de estilo, piadas, listas de bloqueio e vocabulário de voz) fica em [src/persona/](src/persona/).
 
@@ -123,6 +134,9 @@ A personalidade do bot (prompt, guia de estilo, piadas, listas de bloqueio e voc
 | `scripts\voice_test.py` | Testa o microfone e a palavra de chamada (sem Twitch, sem IA) |
 | `scripts\tts_test.py` | Fala uma frase com a voz do bot (`--devices` lista as saídas de áudio) |
 | `scripts\vision_test.py` | Tira um print do OBS e pergunta para a IA o que tem nele (salva `logs/vision_test.jpg`) |
+| `scripts\build_poe2_kb.py` | Baixa os dados do PoE2 do poe2db para `data/poe2/` (uma vez; ~30 min; `--refresh` depois de um patch grande) |
+| `scripts\coach_test.py` | Faz perguntas de PoE2 ao bot como se fosse você (sem Twitch; mostra a resposta e o tempo) |
+| `scripts\loot_test.py` | Checa itens sem Twitch: copie itens no jogo com Ctrl+C e veja o veredito (`--once` lê o que já está copiado) |
 | `scripts\usage.py` | Chamadas e tokens de IA de hoje e do mês, mais os créditos do Tavily |
 | `python -m pytest -q` | Roda os testes |
 
@@ -140,6 +154,13 @@ src/
   tts.py             resposta falada (edge-tts) e escolha chat/voz
   vision.py          print do OBS e detecção de mudança
   search.py          pesquisa na web com Tavily
+  knowledge.py       base local do PoE2 (busca por nome e BM25)
+  poe2db.py          leitura das páginas do poe2db (usado por scripts/build_poe2_kb.py)
+  prices.py          preços do PoE2 no poe.ninja
+  clipboard.py       vigia o Ctrl+C de itens na área de transferência
+  poe2item.py        lê o texto de um item copiado no PoE2
+  trade.py           busca de itens parecidos no trade oficial
+  loot.py            veredito: vender (onde e por quanto), desencantar ou reciclar
   safety.py          limpeza da entrada e filtro da saída
   rate_guard.py      limite de envio de mensagens
   budget.py, usage.py  orçamento e medição das chamadas de API
@@ -153,8 +174,10 @@ tests/               testes com pytest (sem chamar APIs de verdade)
 - O áudio do microfone é transcrito no seu PC e nunca é enviado.
 - Os prints e o chat vão para o provedor de IA. O plano grátis do Gemini pode usar esses dados para melhorar os produtos do Google, por isso o bot só captura o que o OBS já mostra para os viewers.
 - O texto das respostas faladas vai para o serviço de voz da Microsoft (edge-tts).
+- A checagem de itens lê a área de transferência só quando ela muda, e descarta sem registrar tudo o que não for um item do PoE2. Os atributos do item vão para a busca oficial do trade.
+- Os dados do PoE2 ficam em `data/`, fora do git (o conteúdo do poe2db é CC BY-NC-SA, para uso pessoal).
 - Os segredos ficam só no `.env`, que fica fora do git junto com o `tokens.db` e a pasta `certs/`.
 
 ## Situação
 
-O bot já foi usado em lives de verdade. Próximos passos: ajustar a personalidade, memória e resumos do chat, e controles simples durante a live. As decisões de projeto e as pesquisas ficam no [CLAUDE.md](CLAUDE.md).
+O bot já foi usado em lives de verdade. Próximos passos: testar o coach de PoE2 e a checagem de itens numa live, ajustar a personalidade, memória e resumos do chat, e controles simples durante a live. As decisões de projeto e as pesquisas ficam no [CLAUDE.md](CLAUDE.md).

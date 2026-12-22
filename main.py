@@ -17,6 +17,12 @@ from src.llm.fallback import FallbackProvider
 from src.llm.openai_compat import OpenAICompatProvider
 from src.models import ChatMessage
 from src.search import TavilySearch
+from src.knowledge import KnowledgeBase, is_poe2
+from src.prices import PriceBook
+from src.clipboard import Clipboard, watch_items
+from src.loot import LootAdvisor, describe
+from src.poe2item import parse_item
+from src.trade import TradeClient
 from src.usage import UsageMeter
 from src.twitch_bot import TwitchChat
 from src.tts import Mouth, build_speaker
@@ -31,10 +37,11 @@ GAME_REFRESH_S = 120.0  # how often to re-read the channel's Twitch category
 REPLY_DEADLINE_S = 25.0  # hard cap on one reply (LLM, maybe web search + 2nd LLM call)
 MAX_SEND_WAIT_S = 10.0  # if the send guard needs longer than this, skip the reply
 HEALTHY_RUN_S = 120.0
+ITEM_CHECK_DEADLINE_S = 20.0  # one Ctrl+C price check (trade search + fetch, maybe twice)
 MENTION_GRAB_TIMEOUT_S = 2.5  # a streamer reply waits at most this long for a frame  # a task that ran this long resets its restart backoff
 # Gemini 3.x can't fully disable thinking; thinking tokens may count toward max_tokens.
 # Keep headroom here — safety.filter_output enforces the real word limit.
-LLM_MAX_TOKENS = 200
+LLM_MAX_TOKENS = 320  # coach replies run up to ~60 words
 
 
 def setup_logging(level: str) -> None:
@@ -214,6 +221,42 @@ async def game_loop(chat: TwitchChat, brain: Brain, every_s: float = GAME_REFRES
         await asyncio.sleep(every_s)
 
 
+async def price_loop(brain: Brain, prices: PriceBook, every_s: float = 300.0) -> None:
+    """Refresh poe.ninja prices (at most hourly, see PriceBook.due) while the stream is on PoE2."""
+    await asyncio.sleep(15)  # let the game category arrive first
+    while True:
+        if is_poe2(brain.game) and prices.due():
+            await prices.refresh()
+        await asyncio.sleep(every_s)
+
+
+async def loot_loop(brain: Brain, advisor: LootAdvisor, out: Mouth) -> None:
+    """Ctrl+C over an item in game -> where to sell it and for how much, or disenchant/salvage."""
+    refreshing: set[asyncio.Task] = set()
+
+    async def on_item(text: str) -> None:
+        item = parse_item(text)
+        if item is None:
+            return
+        prices = advisor.prices
+        if prices is not None and not prices.ready:
+            await prices.refresh()  # first check ever: prices are needed now
+        elif prices is not None and prices.due() and not refreshing:
+            task = asyncio.create_task(prices.refresh())  # don't make this check wait
+            refreshing.add(task)
+            task.add_done_callback(refreshing.discard)
+        try:
+            verdict = await asyncio.wait_for(advisor.check(item), ITEM_CHECK_DEADLINE_S)
+        except TimeoutError:
+            log.warning("item check timed out: %s", item.short())
+            return
+        log.info("item check: %s -> %s: %s", item.short(), verdict.action, verdict.text)
+        brain.remember_item(describe(item, verdict))
+        await out.send(verdict.text, priority=True)
+
+    await watch_items(on_item)
+
+
 def voice_message(settings: Settings, transcript: str) -> ChatMessage:
     """What the streamer said to the bot by voice, as a broadcaster mention."""
     login = settings.channel_login
@@ -230,6 +273,17 @@ async def run() -> None:
 
     chat = TwitchChat(settings)
     meter = UsageMeter(daily_call_limit=settings.llm_max_calls_per_day)
+    knowledge = await asyncio.to_thread(KnowledgeBase.load)
+    if knowledge is None:
+        log.info("PoE2 game data not found: run scripts\\build_poe2_kb.py to build it")
+    else:
+        log.info("PoE2 game data: %d entries (%s)", len(knowledge.entries), knowledge.label)
+    prices = (
+        PriceBook(settings.poe_ninja_contact, settings.poe_ninja_league)
+        if settings.poe2_prices else None
+    )
+    if prices is not None and not settings.poe_ninja_contact:
+        log.info("poe.ninja asks for a contact: set POE_NINJA_CONTACT in .env")
     brain = Brain(
         settings,
         build_provider(settings, meter),
@@ -238,20 +292,33 @@ async def run() -> None:
             TavilySearch(settings.search_api_key, meter=meter) if settings.search_api_key else None
         ),
         profanity=load_words(),
+        knowledge=knowledge,
+        prices=prices,
     )
     assistant = Assistant(chat)
     watch = ProfanityWatch(load_words(), enabled=settings.profanity_warn)
     log.info("profanity warnings are %s", "on" if watch.enabled else "off (ask the bot to turn them on)")
     log.info("web search is %s", "on" if settings.search_api_key else "off (no TAVILY_API_KEY)")
 
+    loot_mode = settings.loot_reply or settings.reply_mode
     speaker = None
-    if settings.reply_mode != "chat":
+    if settings.reply_mode != "chat" or loot_mode != "chat":
         speaker = build_speaker(settings)
         log.info(
             "spoken replies on (%s, voice %s); add the bot's python.exe to OBS as Application Audio Capture",
             settings.reply_mode, settings.tts_voice,
         )
     mouth = Mouth(chat, speaker, settings.reply_mode)
+    trade = None
+    if settings.loot_check and Clipboard().available:
+        trade = TradeClient(
+            (prices.league if prices else "") or settings.poe_ninja_league,
+            settings.poe_trade_contact,
+        )
+        advisor = LootAdvisor(prices, trade, settings.loot_min_sell_exalted)
+        log.info("item checks on: Ctrl+C over an item in PoE2 (answers by %s)", loot_mode)
+    elif settings.loot_check:
+        log.info("item checks off: the clipboard is only readable on Windows")
 
     camera = ObsCamera(settings) if settings.vision_enabled else None
     if camera is None:
@@ -263,6 +330,13 @@ async def run() -> None:
         ),
         asyncio.create_task(supervise("game", lambda: game_loop(chat, brain))),
     ]
+    if prices is not None:
+        tasks.append(asyncio.create_task(supervise("prices", lambda: price_loop(brain, prices))))
+    if trade is not None:
+        loot_out = Mouth(chat, speaker, loot_mode)
+        tasks.append(
+            asyncio.create_task(supervise("loot", lambda: loot_loop(brain, advisor, loot_out)))
+        )
     if speaker is not None:
         tasks.append(asyncio.create_task(supervise("tts", speaker.run)))
     if settings.unprompted_enabled:
@@ -302,6 +376,8 @@ async def run() -> None:
             log.warning("Twitch client did not close cleanly")
         if camera is not None:
             camera.close()
+        if trade is not None:
+            await trade.close()
         log.info("dtechbot stopped")
 
 

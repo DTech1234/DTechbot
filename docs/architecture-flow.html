@@ -72,7 +72,7 @@ footer{color:var(--muted);font-size:14px}
 <body>
 <header class="band"><div class="wrap">
 <h1>Como o DTechBot vê, ouve e conversa</h1>
-<p>Um bot companheiro para um único canal da Twitch. Ele ouve o streamer dizer o nome dele, olha o jogo pelo OBS, lê o chat e responde como um espectador, em português. Um único loop asyncio, um LLM na nuvem e o Whisper na CPU, para a GPU ficar livre para o jogo. Escolha um caminho abaixo e acompanhe uma mensagem do começo ao fim.</p>
+<p>Um bot companheiro para um único canal da Twitch. Ele ouve o streamer dizer o nome dele, olha o jogo pelo OBS, lê o chat e responde como um espectador, em português. Pode responder falando, pela voz que o OBS põe na live. No Path of Exile 2 vira coach, com os dados do jogo e os preços atuais, e diz o que fazer com cada item que você copia com Ctrl+C. Um único loop asyncio, um LLM na nuvem e o Whisper na CPU, para a GPU ficar livre para o jogo. Escolha um caminho abaixo e acompanhe uma mensagem do começo ao fim.</p>
 </div></header>
 
 <section class="band" style="padding-top:0"><div class="wrap">
@@ -82,11 +82,13 @@ footer{color:var(--muted);font-size:14px}
 <button id="s2" data-i="2">Dica espontânea</button>
 <button id="s3" data-i="3">Busca na web</button>
 <button id="s4" data-i="4">Comando da live</button>
+<button id="s5" data-i="5">Coach de PoE2</button>
+<button id="s6" data-i="6">Checar item (Ctrl+C)</button>
 <button id="play" aria-pressed="true">Pausar</button>
 </div>
 <figure>
 <div class="scroll">
-<svg id="flow" viewBox="0 0 1230 580" role="img" aria-label="Fluxo: microfone, chat, OBS e categoria do canal alimentam a transcrição de voz, o filtro de menções, o FrameGate e o contexto do jogo; eles alimentam a fila do chat e o cérebro, que chama o LLM; o LLM pode acionar a busca na web ou o assistente da live; as respostas passam pelo filtro de saída e pelo controle de envio antes de a Helix enviá-las ao chat da Twitch.">
+<svg id="flow" viewBox="0 0 1230 870" role="img" aria-label="Fluxo: microfone, chat, OBS e categoria do canal alimentam a transcrição de voz, o filtro de menções, o FrameGate e o contexto do jogo; eles alimentam a fila do chat e o cérebro, que chama o LLM; o LLM pode acionar a busca na web ou o assistente da live; as respostas passam pelo filtro de saída e pelo controle de envio antes de irem para o chat da Twitch ou para a voz; no PoE2, um Ctrl+C sobre um item passa pelo leitor de itens e pelo veredito, que consulta o poe.ninja e o trade oficial.">
 <g id="cols"></g><g id="edges"></g><g id="labels"></g><g id="nodes"></g>
 <circle id="pkr" r="11" cx="-50" cy="-50"/><circle id="pk" r="6" cx="-50" cy="-50"/>
 </svg>
@@ -94,7 +96,7 @@ footer{color:var(--muted);font-size:14px}
 <figcaption>
 <div id="say" aria-live="polite"></div>
 <ol id="log"></ol>
-<div class="note">As falas entre aspas são exemplos; a busca da Rellana e os tempos vêm dos testes ao vivo de 12/12/2026.</div>
+<div class="note">As falas entre aspas são exemplos; a busca da Rellana e os tempos vêm dos testes ao vivo de 12/12/2026; o coach e a checagem de itens, dos testes de 21/12/2026.</div>
 </figcaption>
 </figure>
 </div></section>
@@ -137,7 +139,7 @@ footer{color:var(--muted);font-size:14px}
 </table></div>
 </div></section>
 
-<footer class="band"><div class="wrap">DTechBot · Python 3.12 · asyncio · situação em 12/12/2026.</div></footer>
+<footer class="band"><div class="wrap">DTechBot · Python 3.12 · asyncio · situação em 21/12/2026.</div></footer>
 
 <script>
 {
@@ -159,7 +161,12 @@ llm:[770,265,'LLM','Gemini 3.5 Flash-Lite',90,'reserva: OpenRouter'],
 assist:[770,490,'Assistente da live','título · jogo · fixar · timeout'],
 safety:[1020,115,'Filtro de saída','palavras · links · bloqueio'],
 guard:[1020,265,'Controle de envio','1 msg / ~20 s'],
-helix:[1020,415,'Envio Helix','selo Chat Bot']};
+helix:[1020,415,'Chat ou voz','Helix · edge-tts no OBS'],
+clip:[20,640,'Ctrl+C no PoE2','área de transferência'],
+parse:[270,640,'Leitor de itens','raridade · mods · tiers'],
+loot:[520,640,'Veredito do item','vende · desencanta · recicla'],
+kb:[770,640,'Dados do PoE2','poe2db · poe.ninja'],
+trade:[770,790,'Trade oficial','busca de parecidos']};
 const E=[
 ['mic','whisper'],['chat','mention'],['obs','gate'],['cat','game'],
 ['whisper','queue','palavra-chave'],['mention','queue','@dtechbot'],
@@ -167,7 +174,9 @@ const E=[
 ['timer','gate','captura'],['brain','llm','prompt'],
 ['llm','search','<SEARCH>',-22],['search','llm','resultados',22],
 ['llm','assist','<CMD>'],['llm','safety','resposta'],
-['safety','guard'],['guard','helix'],['assist','helix','API Helix']];
+['safety','guard'],['guard','helix'],['assist','helix','API Helix'],
+['clip','parse'],['parse','loot','item'],['loot','trade','busca'],['kb','loot','preço'],
+['kb','brain','dados'],['loot','helix','veredito']];
 const S=[
 {n:'Pergunta por voz',st:[
 ['mic>whisper','Streamer: “dtechbot, que boss é esse?”'],
@@ -213,14 +222,32 @@ const S=[
 ['queue>brain','Verbo de ordem encontrado: regras de comando entram no prompt'],
 ['brain>llm','Sugestões recebem resposta normal; ordens viram comando'],
 ['llm>assist','O modelo responde <CMD> titulo: …'],
-['assist>helix','Só roda se as palavras do streamer batem; timeout exige “confirma”']]}];
-const BARS=[['twitch_bot.py',733],['brain.py',462],['audio.py',300],['assistant.py',293],['main.py',273],['safety.py',193],['llm/ (3 arquivos)',186],['vision.py',171],['config.py',149],['rate_guard.py',125],['local_https.py',91],['usage.py',90],['search.py',77],['budget.py',57]];
+['assist>helix','Só roda se as palavras do streamer batem; timeout exige “confirma”']]},
+{n:'Coach de PoE2',st:[
+['mic>whisper','Streamer: “dtechbot, quais suportes pro Raise Zombie?”'],
+['whisper>queue','Palavra-chave, menção do streamer'],
+['cat>game','A categoria da live é Path of Exile 2: modo coach ligado'],
+['kb>brain','Gemas e suportes com tags em comum vêm da base local do poe2db'],
+['brain>llm','O modelo só cita números, mods e preços que estão nos dados'],
+['llm>safety','Respostas do coach podem ter até 60 palavras'],
+['safety>guard','Envio prioritário para o streamer'],
+['guard>helix','Falado na live, pois a resposta está no modo voz']]},
+{n:'Checar item (Ctrl+C)',st:[
+['clip>parse','Ctrl+C sobre um anel raro no jogo; outro texto copiado é ignorado'],
+['parse>loot','Mods, tiers, qualidade e sockets lidos do texto copiado'],
+['loot>trade','Busca anéis com os mesmos atributos, a 85% de cada valor'],
+['kb>loot','Os preços em exalted e divine vêm do poe.ninja'],
+['loot>helix','“Não vale vender: desencanta pra pegar Regal Shards.” O coach lembra o item por 5 min']]}];
+const BARS=[['twitch_bot.py',764],['brain.py',623],['main.py',388],['trade.py',377],['knowledge.py',320],['assistant.py',312],['audio.py',310],['prices.py',301],['tts.py',231],['config.py',213],['safety.py',209],['poe2item.py',196],['loot.py',190],['poe2db.py',180],['vision.py',175],['llm/ (3 arquivos)',186],['rate_guard.py',125],['clipboard.py',112],['local_https.py',91],['usage.py',90],['search.py',80],['budget.py',57]];
 const STACK=[
 ['Chat da Twitch','twitchio 3.3 · entrada por EventSub, saída por Helix Send Chat Message','Caminho recomendado pela Twitch; o token do app dá o selo Chat Bot'],
 ['Visão','OBS WebSocket GetSourceScreenshot','Só o que os espectadores já veem; o OBS reduz e comprime'],
 ['Voz','faster-whisper base int8 + VAD por energia + passada Silero','Local e só na CPU; nenhum áudio bruto vai para a nuvem'],
 ['LLM','Gemini 3.5 Flash-Lite, reserva no OpenRouter','Um cliente compatível com OpenAI; troca por configuração'],
 ['Busca','Tavily, 1.000 créditos grátis por mês','O grounding do Gemini deu 429 no plano grátis'],
+['Voz de saída','edge-tts, vozes neurais pt-BR da Microsoft','Grátis; o OBS captura o áudio do bot'],
+['Dados do PoE2','Cópia local do poe2db.tw + preços do poe.ninja','O Maxroll proíbe scraping e RAG; poe2db é CC BY-NC-SA'],
+['Checar item','Área de transferência + busca oficial do trade','Uma busca por Ctrl+C, seguindo os limites que o site informa'],
 ['Segurança','Entrada citada, filtro de saída, lista de bloqueio, controle de envio','O chat não é confiável; a Twitch silencia bots que fazem spam']];
 
 const ns='http://www.w3.org/2000/svg',$=id=>document.getElementById(id);
@@ -243,7 +270,7 @@ E.forEach(([a,b,l])=>{if(!l)return;const p=$(`e-${a}-${b}`),q=p.getPointAtLength
  const t=document.createElementNS(ns,'text');t.textContent=l;t.setAttribute('x',q.x);t.setAttribute('y',q.y+4);t.setAttribute('text-anchor','middle');
  const r=document.createElementNS(ns,'rect');g.append(r,t);lab.append(g);
  const bb=t.getBBox();r.setAttribute('x',bb.x-5);r.setAttribute('y',bb.y-2);r.setAttribute('width',bb.width+10);r.setAttribute('height',bb.height+4);r.setAttribute('rx',4)});
-$('bars').innerHTML=BARS.map(([f,n])=>`<div class="row"><code>${esc(f)}</code><i style="width:${n/733*100}%"></i><em>${n}</em></div>`).join('');
+$('bars').innerHTML=BARS.map(([f,n])=>`<div class="row"><code>${esc(f)}</code><i style="width:${n/764*100}%"></i><em>${n}</em></div>`).join('');
 $('stack').innerHTML=STACK.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
 
 const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
