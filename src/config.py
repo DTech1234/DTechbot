@@ -4,9 +4,15 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from pathlib import Path
+
 from dotenv import load_dotenv
 
-load_dotenv()
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+# override=True: the .env file always wins. VS Code terminals (python.terminal.useEnvFile)
+# copy .env into the environment when they open, so without this an edited .env was
+# ignored until a new terminal was opened (2026-12-27: BOT_REPLY_MODE=voice read as chat).
+load_dotenv(ENV_FILE, override=True)
 
 
 def _get(name: str, default: str | None = None, *, required: bool = False) -> str:
@@ -109,10 +115,12 @@ class Settings:
 
     # Spoken replies (edge-tts). reply_mode: chat | voice | both
     reply_mode: str = "chat"
-    tts_voice: str = "pt-BR-AntonioNeural"
+    tts_voice: str = "pt-BR-AntonioNeural,pt-BR-FranciscaNeural"  # comma list: they race
     tts_rate: str = "+10%"
     tts_volume: str = "+0%"
     tts_device: str = ""
+    tts_local_voice: str = "models/piper/pt_BR-faber-medium.onnx"  # Piper; empty = none
+    tts_local_after_s: float = 3.0  # the local voice joins the race after this long
     tts_mute_mic: bool = True  # ignore the mic while the bot talks (no headphones = it hears itself)
 
 
@@ -202,7 +210,9 @@ def load_settings() -> Settings:
         vision_width=_int("VISION_WIDTH", 640, 160, 1280),
         vision_quality=_int("VISION_QUALITY", 65, 10, 95),
         reply_mode=_choice("BOT_REPLY_MODE", "chat", ("chat", "voice", "both")),
-        tts_voice=_get("TTS_VOICE", "pt-BR-AntonioNeural"),
+        tts_voice=_get("TTS_VOICE", "pt-BR-AntonioNeural,pt-BR-FranciscaNeural"),
+        tts_local_voice=_get("TTS_LOCAL_VOICE", "models/piper/pt_BR-faber-medium.onnx"),
+        tts_local_after_s=_float("TTS_LOCAL_AFTER_S", 3.0, 0.0, 20.0),
         tts_rate=_signed_pct("TTS_RATE", "+10%"),
         tts_volume=_signed_pct("TTS_VOLUME", "+0%"),
         tts_device=_get("TTS_DEVICE", ""),

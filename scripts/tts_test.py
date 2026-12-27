@@ -4,9 +4,11 @@ Run:
   .venv\Scripts\python.exe scripts\tts_test.py
   .venv\Scripts\python.exe scripts\tts_test.py "Fala, chat! Bora derrotar esse boss?"
   .venv\Scripts\python.exe scripts\tts_test.py --voice pt-BR-FranciscaNeural --rate +20%
+  .venv\Scripts\python.exe scripts\tts_test.py --local-after 0   (the local Piper voice at once)
   .venv\Scripts\python.exe scripts\tts_test.py --devices     (list audio outputs for TTS_DEVICE)
 
-Uses TTS_VOICE / TTS_RATE / TTS_VOLUME / TTS_DEVICE from .env unless given here.
+Same voice race as the bot: the Edge voices in TTS_VOICE (comma-separated) plus the local
+Piper voice (TTS_LOCAL_VOICE) after TTS_LOCAL_AFTER_S. Uses the .env values unless given here.
 Voices: pt-BR-AntonioNeural (male), pt-BR-FranciscaNeural (female).
 """
 from __future__ import annotations
@@ -23,7 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from src.tts import EdgeVoice, Speaker, pick_output_device, say_once  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from src.tts import build_speaker, say_once  # noqa: E402
 
 DEFAULT_LINE = "Fala, chat! Aqui é o DTechBot. Se o boss te pegar, pelo menos o loot fica bonito."
 
@@ -39,10 +43,12 @@ def list_devices() -> None:
 
 
 async def main() -> None:
-    load_dotenv()
+    load_dotenv(override=True)
     p = argparse.ArgumentParser()
     p.add_argument("text", nargs="?", default=DEFAULT_LINE)
-    p.add_argument("--voice", default=os.getenv("TTS_VOICE") or "pt-BR-AntonioNeural")
+    p.add_argument("--voice", default=os.getenv("TTS_VOICE") or "pt-BR-AntonioNeural,pt-BR-FranciscaNeural")
+    p.add_argument("--local", default=os.getenv("TTS_LOCAL_VOICE", "models/piper/pt_BR-faber-medium.onnx"))
+    p.add_argument("--local-after", type=float, default=float(os.getenv("TTS_LOCAL_AFTER_S") or 3.0))
     p.add_argument("--rate", default=os.getenv("TTS_RATE") or "+10%")
     p.add_argument("--volume", default=os.getenv("TTS_VOLUME") or "+0%")
     p.add_argument("--device", default=os.getenv("TTS_DEVICE") or "")
@@ -54,9 +60,11 @@ async def main() -> None:
         list_devices()
         return
 
-    voice = EdgeVoice(args.voice, rate=args.rate, volume=args.volume)
-    speaker = Speaker(voice, device=pick_output_device(args.device))
-    print(f"Voz: {args.voice} ({args.rate}). Falando: {args.text}", flush=True)
+    speaker = build_speaker(SimpleNamespace(
+        tts_voice=args.voice, tts_rate=args.rate, tts_volume=args.volume, tts_device=args.device,
+        tts_local_voice=args.local, tts_local_after_s=args.local_after,
+    ))
+    print(f"Vozes: {args.voice} + local depois de {args.local_after:g}s. Falando: {args.text}", flush=True)
     t0 = time.monotonic()
     ok = await say_once(speaker, args.text)
     if ok:

@@ -8,7 +8,7 @@ O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpá
 
 - **💬 Respostas no chat.** Responde a menções `@dtechbot` com mensagens curtas e descontraídas (até ~20 palavras). Tem cooldowns e um limite de envio bem abaixo dos limites da Twitch.
 - **🎙️ Chamada por voz.** Fale "dtechbot" no microfone e ele responde em cerca de 1 s. A fala é transcrita **no seu PC**, na CPU, com o faster-whisper, e nenhum áudio sai da sua máquina.
-- **🔊 Resposta falada.** Ele pode responder em voz alta em vez de escrever no chat (ou fazer as duas coisas), com uma voz neural natural em pt-BR (edge-tts). O OBS coloca a voz na live, e o bot para de ouvir o microfone enquanto fala, para não se chamar sozinho.
+- **🔊 Resposta falada.** Ele pode responder em voz alta em vez de escrever no chat (ou fazer as duas coisas), com vozes neurais naturais em pt-BR (edge-tts). Cada frase pede as vozes Antonio e Francisca ao mesmo tempo e toca a que chegar primeiro. Se o serviço da Microsoft demorar ou cair, uma voz local (Piper, roda na CPU, sem internet) fala no lugar, então o bot sempre fala. O OBS coloca a voz na live, e o bot para de ouvir o microfone enquanto fala, para não se chamar sozinho.
 - **👀 Visão quando você pede.** Quando você pergunta algo como "que boss é esse?", ele tira um print pequeno do OBS (JPEG 640×360) e manda para a IA. Telas pretas, de carregamento ou que não mudaram são ignoradas.
 - **🔎 Ajudante de jogo.** Para dados exatos (drops, builds, localizações) ele pesquisa na internet com o Tavily e responde com base nos resultados, em vez de inventar.
 - **🧙 Coach de Path of Exile 2.** Quando a categoria da live é Path of Exile 2, ele responde como um jogador experiente, consultando uma base local com os dados do jogo (uniques, gemas de skill e suporte, passivas, keystones, ascendências) tirada do [poe2db.tw](https://poe2db.tw), e os preços atuais do [poe.ninja](https://poe.ninja). Sabe dizer quanto vale um item, o que vale a pena vender e quais suportes combinam com uma skill. Monte a base uma vez com `scripts\build_poe2_kb.py`.
@@ -49,7 +49,7 @@ Tudo roda em um único event loop do `asyncio`. O trabalho que trava (prints, Wh
 | IA | Gemini `gemini-3.5-flash-lite` pela API compatível com OpenAI, com OpenRouter de reserva |
 | Visão | OBS WebSocket v5 (`obsws-python`) + detecção de mudança com Pillow/numpy |
 | Ouvir | `faster-whisper` (`base`, int8, CPU) + `sounddevice` |
-| Falar | `edge-tts` (vozes neurais da Microsoft, grátis) |
+| Falar | `edge-tts` (vozes neurais da Microsoft, grátis) + `piper-tts` (voz local de reserva) |
 | Pesquisa na web | Tavily (1.000 créditos grátis por mês) |
 | Dados do PoE2 | Cópia local do [poe2db.tw](https://poe2db.tw) (CC BY-NC-SA) + preços do [poe.ninja](https://poe.ninja) |
 | Checagem de itens | Área de transferência do Windows (ctypes) + busca oficial do trade (`pathofexile.com/trade2`) |
@@ -102,7 +102,15 @@ O navegador vai avisar sobre o certificado do localhost (feito pelo próprio bot
 
 ### 5. Colocar a voz do bot na live (opcional)
 
-Coloque `BOT_REPLY_MODE=voice` (ou `both`) no `.env`. No OBS, se o Áudio da Área de Trabalho já é capturado, não precisa fazer mais nada. Se não, adicione uma fonte **Captura de áudio de aplicativo** apontando para a janela do terminal onde o bot roda.
+Coloque `BOT_REPLY_MODE=voice` (ou `both`) no `.env`. Para a voz local de reserva, baixe o modelo uma vez (~63 MB):
+
+```powershell
+mkdir models\piper
+curl.exe -L -o models\piper\pt_BR-faber-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx
+curl.exe -L -o models\piper\pt_BR-faber-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json
+```
+
+ No OBS, se o Áudio da Área de Trabalho já é capturado, não precisa fazer mais nada. Se não, adicione uma fonte **Captura de áudio de aplicativo** apontando para a janela do terminal onde o bot roda.
 
 ## Configurações principais
 
@@ -116,7 +124,9 @@ Todas as configurações ficam no `.env`. Algumas úteis:
 | `BOT_UNPROMPTED` | `false` | Deixa o bot comentar sozinho de tempos em tempos |
 | `BOT_PROFANITY_WARN` | `false` | Avisa quem fala palavrão (também dá para ligar por voz na live) |
 | `BOT_REPLY_MODE` | `chat` | `chat`, `voice` (só fala) ou `both` (os dois) |
-| `TTS_VOICE` | `pt-BR-AntonioNeural` | Ou `pt-BR-FranciscaNeural` (voz feminina) |
+| `TTS_VOICE` | `pt-BR-AntonioNeural,pt-BR-FranciscaNeural` | Vozes que disputam cada frase; toca a mais rápida |
+| `TTS_LOCAL_AFTER_S` | `3` | Segundos até a voz local entrar na disputa (`0` = sempre a local, a mais rápida) |
+| `TTS_DEVICE` | vazio | Saída de áudio da voz (parte do nome, ex.: `Astro A50 Game`) |
 | `TTS_MUTE_MIC` | `true` | Ignora o microfone enquanto o bot fala; use `false` se usa fone |
 | `TAVILY_API_KEY` | vazio | Liga a pesquisa na internet para perguntas sobre o jogo |
 | `LLM_MAX_CALLS_PER_DAY` | `800` | Limite diário de chamadas à IA |
@@ -151,7 +161,7 @@ src/
   brain.py           monta o prompt, memória, decide se e o que responder
   assistant.py       comandos do streamer (título, jogo, fixar, limpar, timeout)
   audio.py           microfone + VAD + transcrição local
-  tts.py             resposta falada (edge-tts) e escolha chat/voz
+  tts.py             resposta falada (disputa de vozes edge-tts + Piper local) e escolha chat/voz
   vision.py          print do OBS e detecção de mudança
   search.py          pesquisa na web com Tavily
   knowledge.py       base local do PoE2 (busca por nome e BM25)
@@ -173,7 +183,7 @@ tests/               testes com pytest (sem chamar APIs de verdade)
 
 - O áudio do microfone é transcrito no seu PC e nunca é enviado.
 - Os prints e o chat vão para o provedor de IA. O plano grátis do Gemini pode usar esses dados para melhorar os produtos do Google, por isso o bot só captura o que o OBS já mostra para os viewers.
-- O texto das respostas faladas vai para o serviço de voz da Microsoft (edge-tts).
+- O texto das respostas faladas vai para o serviço de voz da Microsoft (edge-tts). A voz local de reserva roda no seu PC.
 - A checagem de itens lê a área de transferência só quando ela muda, e descarta sem registrar tudo o que não for um item do PoE2. Os atributos do item vão para a busca oficial do trade.
 - Os dados do PoE2 ficam em `data/`, fora do git (o conteúdo do poe2db é CC BY-NC-SA, para uso pessoal).
 - Os segredos ficam só no `.env`, que fica fora do git junto com o `tokens.db` e a pasta `certs/`.
