@@ -21,7 +21,7 @@ from src.search import TavilySearch
 from src.knowledge import KnowledgeBase, is_poe2
 from src.prices import PriceBook
 from src.clipboard import Clipboard, watch_items
-from src.loot import LootAdvisor, describe
+from src.loot import ItemChecks, LootAdvisor, asks_item_check, describe
 from src.poe2item import parse_item
 from src.trade import TradeClient
 from src.usage import UsageMeter
@@ -109,6 +109,8 @@ async def chat_loop(
     watch: ProfanityWatch | None = None,
     mouth: Mouth | None = None,
     credit: CreditCommand | None = None,
+    items: ItemChecks | None = None,
+    item_out: Mouth | None = None,
 ) -> None:
     out = mouth or chat  # replies: chat, voice or both (BOT_REPLY_MODE)
     while True:
@@ -136,6 +138,14 @@ async def chat_loop(
                     priority=True,
                 )
                 continue
+        if items is not None and msg.is_broadcaster and brain.is_addressed(msg) \
+                and asks_item_check(msg.text):
+            # "dtechbot, olha o item do Ctrl+C": the standard verdict, no LLM call
+            line = await items.latest(ITEM_CHECK_DEADLINE_S)
+            line = line or "Não vi nenhum item no Ctrl+C. Copia o item no jogo e me chama de novo."
+            log.info("item verdict asked: %s", line)
+            await (item_out or out).send(line, priority=True)
+            continue
         if watch is not None:
             warning = watch.check(msg)
             if warning:
@@ -235,7 +245,9 @@ async def price_loop(brain: Brain, prices: PriceBook, every_s: float = 300.0) ->
         await asyncio.sleep(every_s)
 
 
-async def loot_loop(brain: Brain, advisor: LootAdvisor, out: Mouth) -> None:
+async def loot_loop(
+    brain: Brain, advisor: LootAdvisor, out: Mouth, checks: ItemChecks, announce: bool = False
+) -> None:
     """Ctrl+C over an item in game -> where to sell it and for how much, or disenchant/salvage."""
     refreshing: set[asyncio.Task] = set()
 
@@ -250,14 +262,20 @@ async def loot_loop(brain: Brain, advisor: LootAdvisor, out: Mouth) -> None:
             task = asyncio.create_task(prices.refresh())  # don't make this check wait
             refreshing.add(task)
             task.add_done_callback(refreshing.discard)
+        checks.started()
+        line = None
         try:
             verdict = await asyncio.wait_for(advisor.check(item), ITEM_CHECK_DEADLINE_S)
+            line = advisor.market_line(item, verdict)
         except TimeoutError:
             log.warning("item check timed out: %s", item.short())
             return
-        log.info("item check: %s -> %s: %s", item.short(), verdict.action, verdict.text)
+        finally:
+            checks.finished(line)
+        log.info("item check: %s -> %s: %s | %s", item.short(), verdict.action, line, verdict.text)
         brain.remember_item(describe(item, verdict))
-        await out.send(verdict.text, priority=True)
+        if announce:
+            await out.send(line, priority=True)
 
     await watch_items(on_item)
 
@@ -321,7 +339,10 @@ async def run() -> None:
             settings.poe_trade_contact,
         )
         advisor = LootAdvisor(prices, trade, settings.loot_min_sell_exalted)
-        log.info("item checks on: Ctrl+C over an item in PoE2 (answers by %s)", loot_mode)
+        log.info(
+            "item checks on: Ctrl+C over an item in PoE2, then ask 'olha o item do Ctrl+C' (answers by %s%s)",
+            loot_mode, ", also right after the copy" if settings.loot_announce else "",
+        )
     elif settings.loot_check:
         log.info("item checks off: the clipboard is only readable on Windows")
 
@@ -329,11 +350,16 @@ async def run() -> None:
     if camera is None:
         log.info("vision is off (VISION_ENABLED=false)")
     credit = CreditCommand() if settings.credit else None
+    checks = ItemChecks() if trade is not None else None
+    loot_out = Mouth(chat, speaker, loot_mode)
     tasks = [
         asyncio.create_task(supervise("twitch", chat.start)),
         asyncio.create_task(
             supervise(
-                "chat", lambda: chat_loop(chat, brain, camera, assistant, watch, mouth, credit)
+                "chat",
+                lambda: chat_loop(
+                    chat, brain, camera, assistant, watch, mouth, credit, checks, loot_out
+                ),
             )
         ),
         asyncio.create_task(supervise("game", lambda: game_loop(chat, brain))),
@@ -344,10 +370,14 @@ async def run() -> None:
         log.info("chat credit off (BOT_CREDIT=false): show the credit another way (see LICENSE)")
     if prices is not None:
         tasks.append(asyncio.create_task(supervise("prices", lambda: price_loop(brain, prices))))
-    if trade is not None:
-        loot_out = Mouth(chat, speaker, loot_mode)
+    if trade is not None and checks is not None:
         tasks.append(
-            asyncio.create_task(supervise("loot", lambda: loot_loop(brain, advisor, loot_out)))
+            asyncio.create_task(
+                supervise(
+                    "loot",
+                    lambda: loot_loop(brain, advisor, loot_out, checks, settings.loot_announce),
+                )
+            )
         )
     if speaker is not None:
         tasks.append(asyncio.create_task(supervise("tts", speaker.run)))

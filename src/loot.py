@@ -1,6 +1,9 @@
 """What to do with a copied PoE2 item: sell it (where and for how much), disenchant or salvage.
 
 Flow: the streamer presses Ctrl+C over an item in game -> parse_item -> LootAdvisor.check.
+The streamer then asks "dtechbot, olha o item do Ctrl+C" and hears the standard line
+(market_line): "É sucata." or "Testa no mercado por X orbs do tipo Y." (LOOT_ANNOUNCE=true
+also says it right after the copy).
 Prices: poe.ninja (currency, uniques, gems; refreshed hourly) first, then the official
 trade site for rares/magic (and uniques poe.ninja doesn't know). No LLM call: the verdict
 is instant and free. The brain also gets the last item, so a follow-up question by voice
@@ -12,8 +15,14 @@ quality into quality currency and sockets into Artificer's Shards.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
+import re
+import time
+import unicodedata
 from dataclasses import dataclass
+from typing import Callable
 
 from src.poe2item import Item
 from src.prices import PriceBook
@@ -31,6 +40,7 @@ class Verdict:
     action: str  # sell_exchange | sell_trade | keep | disenchant | salvage | vendor | identify | unknown
     text: str  # short pt-BR line for chat/voice
     value_ex: float | None = None  # estimated value, in Exalted Orbs
+    sure: bool = True  # False: no price found (a junk verdict by default, not a known low value)
 
 
 class LootAdvisor:
@@ -59,6 +69,37 @@ class LootAdvisor:
             return amount * self.rate
         unit = self.ninja_ex(currency)
         return amount * unit if unit is not None else None
+
+    def orbs(self, ex: float) -> tuple[str, str]:
+        """A listing price: (amount, orb type). Divine from ~1 divine up, else Exalted."""
+        if self.rate and ex >= self.rate * 0.95:
+            d = ex / self.rate
+            amount = f"{d:.0f}" if d >= 10 else f"{d:.1f}".removesuffix(".0")
+            return amount.replace(".", ","), "Divine"
+        return f"{max(1, round(ex))}", "Exalted"
+
+    def market_line(self, item: Item, v: Verdict) -> str:
+        """The standard answer: "É sucata." or "Testa no mercado por X orbs do tipo Y."."""
+        if v.action in ("sell_trade", "sell_exchange"):
+            if v.value_ex is None:
+                return "Testa no mercado com preço alto e vai baixando: não achei nenhum parecido à venda."
+            amount, orb = self.orbs(v.value_ex)
+            plural = "orb" if amount == "1" else "orbs"
+            return f"Testa no mercado por {amount} {plural} do tipo {orb}."
+        if v.action == "identify":
+            return v.text
+        if v.action == "keep" and item.name in BASE_CURRENCY:
+            return "Não é pra vender: é moeda de troca, guarda."
+        if not v.sure or v.action == "unknown":
+            return "Não consegui o preço agora: testa no mercado e vê se alguém chama."
+        if v.action == "keep":
+            return "É sucata por enquanto: junta mais antes de vender."
+        hint = {
+            "disenchant": "desencanta no vendedor.",
+            "salvage": "recicla no Salvage Bench.",
+            "vendor": "vende pro vendedor.",
+        }.get(v.action, "")
+        return f"É sucata: {hint}" if hint else "É sucata."
 
     def money(self, ex: float) -> str:
         if self.rate and ex >= self.rate * 0.95:
@@ -161,6 +202,7 @@ class LootAdvisor:
         return self._junk(item, suggested, label)
 
     def _junk(self, item: Item, value_ex: float | None, label: str, *, unknown: bool = False) -> Verdict:
+        sure = not unknown
         if unknown:
             head = "Não consegui o preço agora."
         elif value_ex is not None:
@@ -168,16 +210,16 @@ class LootAdvisor:
         else:
             head = "Não vale vender."
         if item.rarity == "Unique":
-            return Verdict("disenchant", f"{head} Desencanta no vendedor pra pegar Chance Shards.", value_ex)
+            return Verdict("disenchant", f"{head} Desencanta no vendedor pra pegar Chance Shards.", value_ex, sure)
         if item.quality > 0 or item.sockets > 0:
             what = " e ".join(
                 w for w, ok in (("a qualidade", item.quality > 0), ("os sockets", item.sockets > 0)) if ok
             )
-            return Verdict("salvage", f"{head} Recicla no Salvage Bench: {what} vira material.", value_ex)
+            return Verdict("salvage", f"{head} Recicla no Salvage Bench: {what} vira material.", value_ex, sure)
         shards = SHARDS.get(item.rarity)
         if shards:
-            return Verdict("disenchant", f"{head} Desencanta no vendedor pra pegar {shards}.", value_ex)
-        return Verdict("vendor", f"{head} Vende pro vendedor por gold ou deixa no chão.", value_ex)
+            return Verdict("disenchant", f"{head} Desencanta no vendedor pra pegar {shards}.", value_ex, sure)
+        return Verdict("vendor", f"{head} Vende pro vendedor por gold ou deixa no chão.", value_ex, sure)
 
 
 def describe(item: Item, verdict: Verdict) -> str:
@@ -188,3 +230,44 @@ def describe(item: Item, verdict: Verdict) -> str:
         lines.append("Atributos: " + "; ".join(mods))
     lines.append(f"Veredito do preço: {verdict.text}")
     return "\n".join(lines)
+
+
+# "dtechbot, olha o item do Ctrl C" (Whisper: "control C", "contro c", "ctrl+c", "copiei"...)
+_ITEM_WORD = re.compile(r"\bite(?:m|ns|ms)\b")
+_COPY_WORD = re.compile(r"\b(?:ctrl|ctl|control|controle|contro|contrl|copi\w*|clipboard)\b")
+
+
+def asks_item_check(text: str) -> bool:
+    """Does the streamer ask about the item they copied with Ctrl+C?"""
+    norm = unicodedata.normalize("NFKD", text.casefold())
+    norm = "".join(c for c in norm if not unicodedata.combining(c))
+    norm = " ".join(re.sub(r"[^a-z0-9]+", " ", norm).split())
+    return bool(_ITEM_WORD.search(norm) and _COPY_WORD.search(norm))
+
+
+class ItemChecks:
+    """The last Ctrl+C check, so the streamer can ask for its verdict by voice or chat."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, keep_s: float = 300.0) -> None:
+        self._clock = clock
+        self._keep_s = keep_s
+        self._last: tuple[float, str] | None = None  # (when, standard line)
+        self._done = asyncio.Event()
+        self._done.set()
+
+    def started(self) -> None:
+        self._done.clear()
+
+    def finished(self, line: str | None) -> None:
+        if line:
+            self._last = (self._clock(), line)
+        self._done.set()
+
+    async def latest(self, wait_s: float = 20.0) -> str | None:
+        """The standard line of the last check (waits for one still running), or None."""
+        if not self._done.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._done.wait(), wait_s)
+        if self._last is None or self._clock() - self._last[0] > self._keep_s:
+            return None
+        return self._last[1]

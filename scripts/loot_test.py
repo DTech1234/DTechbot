@@ -42,6 +42,7 @@ async def main(args: list[str]) -> None:
             return
         print(f"\n> {item.short()}  ({len(item.mods)} atributos)")
         verdict = await advisor.check(item)
+        print(f"  bot diz: {advisor.market_line(item, verdict)}")
         print(f"  [{verdict.action}] {verdict.text}")
 
     try:

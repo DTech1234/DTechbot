@@ -289,6 +289,58 @@ async def test_unidentified_rare(tmp_path) -> None:
     assert v.action == "identify"
 
 
+# ----- the standard line ("É sucata" / "Testa no mercado por X orbs do tipo Y") ------
+async def test_market_line_sell_in_exalted_and_divine(tmp_path) -> None:
+    advisor = LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(40, _ex(12, 15, 18, 40), 4)), 5)
+    ring = parse_item(RING_ADVANCED)
+    v = await advisor.check(ring)
+    assert advisor.market_line(ring, v) == "Testa no mercado por 15 orbs do tipo Exalted."
+    temporalis = parse_item(UNIQUE.replace("Painter's Servant", "Temporalis").replace("Torn Gloves", "Silk Robe"))
+    v = await advisor.check(temporalis)
+    assert advisor.market_line(temporalis, v) == "Testa no mercado por 2 orbs do tipo Divine."
+    assert advisor.orbs(450) == ("1,5", "Divine")
+    assert advisor.orbs(300) == ("1", "Divine")
+    assert advisor.orbs(3600) == ("12", "Divine")
+
+
+async def test_market_line_junk_and_unknown(tmp_path) -> None:
+    advisor = LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(9, _ex(1), 2)), 5)
+    magic = parse_item(MAGIC)
+    assert advisor.market_line(magic, await advisor.check(magic)) == "É sucata: desencanta no vendedor."
+    armour = parse_item(ARMOUR)
+    assert advisor.market_line(armour, await advisor.check(armour)) == "É sucata: recicla no Salvage Bench."
+    down = LootAdvisor(_prices(tmp_path), FakeTrade(None), 5)
+    line = down.market_line(magic, await down.check(magic))
+    assert line.startswith("Não consegui o preço") and "sucata" not in line
+    high = LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(0, [], 4)), 5)
+    ring = parse_item(RING_ADVANCED)
+    assert high.market_line(ring, await high.check(ring)).startswith("Testa no mercado com preço alto")
+    chaos = parse_item(CURRENCY)
+    assert "guarda" in down.market_line(chaos, await down.check(chaos))
+
+
+def test_asks_item_check() -> None:
+    from src.loot import asks_item_check
+    for said in ("dtechbot, olha o item do Ctrl C", "DTechBot olha o item do control C",
+                 "dtechbot, e esse item que eu copiei?", "dtechbot avalia o item do ctrl+c"):
+        assert asks_item_check(said), said
+    for said in ("dtechbot, que item é esse no chão?", "dtechbot, aperta control", "dtechbot oi"):
+        assert not asks_item_check(said), said
+
+
+async def test_item_checks_waits_for_a_running_check() -> None:
+    import asyncio
+    from src.loot import ItemChecks
+    now = [0.0]
+    checks = ItemChecks(clock=lambda: now[0], keep_s=300)
+    assert await checks.latest(0.01) is None
+    checks.started()
+    asyncio.get_running_loop().call_later(0.05, checks.finished, "É sucata.")
+    assert await checks.latest(2) == "É sucata."
+    now[0] = 301
+    assert await checks.latest(0.01) is None  # too old
+
+
 # ----- clipboard watcher -------------------------------------------------------------
 class FakeClipboard:
     available = True
