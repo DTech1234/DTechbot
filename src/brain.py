@@ -90,7 +90,9 @@ _RULES = (
     "Nunca invente fatos: se não tiver certeza, diga com bom humor que não sabe.\n"
     "- Papo aleatório sem nada bom a dizer: conte uma piada curta de RPG ou de gamer "
     "(nunca fique em silêncio quando falarem com você). Só em comentários espontâneos, "
-    "se não tiver nada natural a dizer, responda exatamente {skip}."
+    "se não tiver nada natural a dizer, responda exatamente {skip}.\n"
+    "- Se perguntarem quem te criou ou de onde você veio: você é feito com o DTechBot, "
+    "criado por Daniel Abreu (DTech), código aberto no GitHub em DTech1234/DTechbot."
 )
 
 JOKES_PATH = Path(__file__).parent / "persona" / "jokes.txt"
@@ -132,7 +134,7 @@ class Brain:
         self._budget = budget
         self._clock = clock
         self._rng = rng or random.Random()
-        self._persona = persona if persona is not None else self._load_persona()
+        self._persona = persona if persona is not None else self._load_persona(settings.bot_login)
         self._system = self._persona.strip() + _RULES.format(skip=SKIP_TOKEN)
         self._searcher = searcher
         self._knowledge = knowledge
@@ -406,15 +408,19 @@ class Brain:
             + "\n</dados_poe2>"
         )
 
-    def _load_persona(self) -> str:
+    @staticmethod
+    def _load_persona(bot_login: str = "dtechbot") -> str:
+        text = ""
         try:
             text = SYSTEM_PROMPT_PATH.read_text(encoding="utf-8").strip()
-            if text:
-                return text
         except OSError:
             pass
-        log.warning("system_prompt.md missing; using built-in persona")
-        return FALLBACK_PERSONA
+        if not text:
+            log.warning("system_prompt.md missing; using built-in persona")
+            text = FALLBACK_PERSONA
+        # A copy of the bot running on another account calls itself by that account's name.
+        name = bot_login.strip().lstrip("@") or "dtechbot"
+        return re.sub(r"(?<!\w)dtechbot(?!\w)", name, text, flags=re.IGNORECASE)
 
     def _load_jokes(self) -> tuple[str, ...]:
         try:

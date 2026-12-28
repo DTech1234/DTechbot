@@ -13,6 +13,7 @@ from src.assistant import Assistant, ProfanityWatch, load_words, profanity_toggl
 from src.brain import Brain
 from src.budget import CallBudget
 from src.config import Settings, load_settings
+from src.credits import CREDIT_LINE, CreditCommand, credit_loop
 from src.llm.fallback import FallbackProvider
 from src.llm.openai_compat import OpenAICompatProvider
 from src.models import ChatMessage
@@ -107,11 +108,15 @@ async def chat_loop(
     assistant: Assistant | None = None,
     watch: ProfanityWatch | None = None,
     mouth: Mouth | None = None,
+    credit: CreditCommand | None = None,
 ) -> None:
     out = mouth or chat  # replies: chat, voice or both (BOT_REPLY_MODE)
     while True:
         msg = await chat.incoming.get()
         brain.observe(msg)
+        if credit is not None and credit.should_answer(msg.text):
+            await chat.send(CREDIT_LINE)  # !creditos: always in chat (LICENSE)
+            continue
         if assistant is not None:
             assistant.observe(msg)
             # "confirma" / "cancela" for a staged timeout (typed or by voice)
@@ -323,13 +328,20 @@ async def run() -> None:
     camera = ObsCamera(settings) if settings.vision_enabled else None
     if camera is None:
         log.info("vision is off (VISION_ENABLED=false)")
+    credit = CreditCommand() if settings.credit else None
     tasks = [
         asyncio.create_task(supervise("twitch", chat.start)),
         asyncio.create_task(
-            supervise("chat", lambda: chat_loop(chat, brain, camera, assistant, watch, mouth))
+            supervise(
+                "chat", lambda: chat_loop(chat, brain, camera, assistant, watch, mouth, credit)
+            )
         ),
         asyncio.create_task(supervise("game", lambda: game_loop(chat, brain))),
     ]
+    if settings.credit:
+        tasks.append(asyncio.create_task(supervise("credit", lambda: credit_loop(chat))))
+    else:
+        log.info("chat credit off (BOT_CREDIT=false): show the credit another way (see LICENSE)")
     if prices is not None:
         tasks.append(asyncio.create_task(supervise("prices", lambda: price_loop(brain, prices))))
     if trade is not None:

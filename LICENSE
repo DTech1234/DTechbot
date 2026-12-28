@@ -1,0 +1,64 @@
+DTechBot License (MIT with an on-stream attribution requirement)
+
+Copyright (c) 2026 Daniel Abreu (DTech) - https://github.com/DTech1234/DTechbot
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+1. Notice. The above copyright notice and this permission notice shall be
+   included in all copies or substantial portions of the Software.
+
+2. Attribution in streams and videos. Anyone who uses the Software, or any
+   work based on it, in a livestream, recorded video or other public broadcast
+   must credit the original author in a way the audience can see during that
+   broadcast. The credit must name "DTechBot", "Daniel Abreu (DTech)" and
+   "github.com/DTech1234/DTechbot". Any one of these satisfies this condition:
+     a) keeping the Software's built-in chat credit switched on
+        (BOT_CREDIT=true, the default), which posts the credit in chat each
+        time the bot starts and when a viewer types !creditos;
+     b) a channel panel, profile section or stream description that stays
+        visible while the broadcast runs;
+     c) an on-screen overlay.
+   Removing, hiding or changing the built-in credit without providing one of
+   the alternatives above is a breach of this license.
+
+3. Derivative works. Anyone who publishes a modified version of the Software
+   must keep this license with it, including condition 2, and must state that
+   the work is based on DTechBot by Daniel Abreu (DTech).
+
+4. Termination. The rights granted here end automatically for anyone who
+   breaches condition 2 or 3, until the breach is fixed.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Third-party parts are not covered by this license and keep their own terms:
+the Python packages in requirements.txt, the Piper voice models, the
+poe2db.tw game data (CC BY-NC-SA 3.0; game content (c) Grinding Gear Games),
+poe.ninja and the Path of Exile trade site, and the terms of Twitch, Google
+Gemini, OpenRouter, Tavily, Microsoft (edge-tts) and OBS.
+
+-------------------------------------------------------------------------------
+Resumo em português (a versão em inglês acima é a que vale):
+
+Você pode usar, copiar, modificar e distribuir o DTechBot de graça, inclusive
+em lives com monetização, desde que:
+  - mantenha este aviso de licença nas cópias;
+  - dê crédito ao autor original em toda live ou vídeo em que usar o bot,
+    de forma visível para o público, citando "DTechBot", "Daniel Abreu (DTech)"
+    e "github.com/DTech1234/DTechbot". O jeito mais fácil é deixar
+    BOT_CREDIT=true (o padrão): o bot posta o crédito no chat ao iniciar e
+    quando alguém digita !creditos. Se desligar, coloque o crédito num painel
+    do canal, na descrição da live ou num overlay;
+  - versões modificadas publicadas mantenham esta licença e digam que são
+    baseadas no DTechBot de Daniel Abreu (DTech).
+Quem descumprir perde o direito de usar o software até corrigir.

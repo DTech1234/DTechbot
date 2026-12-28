@@ -77,6 +77,8 @@ class Settings:
     unprompted_enabled: bool = False
     # false: no profanity warnings until the streamer turns them on ("dtechbot, liga os avisos de palavrão")
     profanity_warn: bool = False
+    # true: credit the original author in chat at startup and on !creditos (see LICENSE)
+    credit: bool = True
 
     # Game helper: longer replies to the streamer, optional web search
     help_max_words: int = 35
@@ -181,6 +183,7 @@ def load_settings() -> Settings:
         unprompted_max_s=_float("BOT_UNPROMPTED_MAX_S", 300.0, 30.0),
         unprompted_enabled=_bool("BOT_UNPROMPTED", False),
         profanity_warn=_bool("BOT_PROFANITY_WARN", False),
+        credit=_bool("BOT_CREDIT", True),
         mention_cooldown_s=_float("BOT_MENTION_COOLDOWN_S", 8.0, 1.0),
         chat_history_size=_int("BOT_CHAT_HISTORY_SIZE", 30, 1, 200),
         log_level=_get("LOG_LEVEL", "INFO"),
@@ -217,7 +220,22 @@ def load_settings() -> Settings:
         tts_volume=_signed_pct("TTS_VOLUME", "+0%"),
         tts_device=_get("TTS_DEVICE", ""),
         tts_mute_mic=_bool("TTS_MUTE_MIC", True),
-        voice_wake_words=tuple(
-            w.strip() for w in _get("VOICE_WAKE_WORDS", "").split(",") if w.strip()
+        voice_wake_words=_wake_words(
+            _get("VOICE_WAKE_WORDS", ""), _get("TWITCH_BOT_LOGIN", "dtechbot")
         ),
     )
+
+
+def _wake_words(raw: str, bot_login: str) -> tuple[str, ...]:
+    """VOICE_WAKE_WORDS plus the bot account's own name, when it isn't "dtechbot".
+
+    "dtechbot" already has its own fuzzy pattern in audio.py. Another name is added
+    as written ("meubot") and split ("meu bot"), the way Whisper often spells it."""
+    words = [w.strip() for w in raw.split(",") if w.strip()]
+    login = bot_login.strip().lstrip("@").lower()
+    if login and login != "dtechbot":
+        words.append(login)
+        stem = login.removesuffix("bot")
+        if login.endswith("bot") and len(stem) >= 3:
+            words.append(f"{stem} bot")
+    return tuple(dict.fromkeys(words))
