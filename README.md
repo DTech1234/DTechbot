@@ -289,7 +289,7 @@ Todas as configurações ficam no `.env`. Algumas úteis:
 | `POE_NINJA_CONTACT` | vazio | Contato (e-mail ou Discord) que o poe.ninja pede para usar a API de preços |
 | `LOOT_CHECK` | `true` | Checagem de itens do PoE2 com Ctrl+C |
 | `LOOT_MIN_SELL_EXALTED` | `5` | Abaixo deste valor (em Exalted Orbs) o bot manda desencantar ou reciclar |
-| `LOOT_ANNOUNCE` | `false` | `false` = só dá o veredito quando você pergunta ("olha o item do Ctrl+C"); `true` = fala logo depois do Ctrl+C |
+| `LOOT_ANNOUNCE` | `false` | `false` = só dá o veredito quando você pergunta ("olha o item do Ctrl+C"); `true` = responde logo depois do Ctrl+C, com o nome do item (ex.: `📦 Olho do Horror → Testa no mercado por 1 orb do tipo Divine.`). Com `LOOT_REPLY=chat` sai só escrito no chat |
 | `LOOT_REPLY` | vazio | Onde sai o veredito: `chat`, `voice` ou `both` (vazio = igual ao `BOT_REPLY_MODE`) |
 
 A personalidade do bot (prompt, guia de estilo, piadas, listas de bloqueio e vocabulário de voz) fica em [src/persona/](src/persona/).

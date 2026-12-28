@@ -272,10 +272,13 @@ async def loot_loop(
             return
         finally:
             checks.finished(line)
-        log.info("item check: %s -> %s: %s | %s", item.short(), verdict.action, line, verdict.text)
+        log.debug("item check: %s -> %s: %s", item.short(), verdict.action, verdict.text)
         brain.remember_item(describe(item, verdict))
         if announce:
-            await out.send(line, priority=True)
+            # The send is logged ("Sent ..."), so the line isn't logged twice.
+            await out.send(f"📦 {item.name} → {line}", priority=True)
+        else:
+            log.info("item check: %s → %s", item.name, line)
 
     await watch_items(on_item)
 
