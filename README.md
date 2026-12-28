@@ -1,5 +1,13 @@
 # DTechBot 🤖🎮
 
+<p align="center">
+  <a href="https://dtech1234.github.io/DTechbot/architecture-flow.html">
+    <img src="docs/architecture.png" alt="Diagrama de como o DTechBot funciona: entradas (microfone, chat, OBS, Ctrl+C no PoE2), cérebro, IA e saída no chat ou em voz" width="860">
+  </a>
+  <br>
+  <sub>▶️ <a href="https://dtech1234.github.io/DTechbot/architecture-flow.html">Clique na imagem para ver o diagrama animado</a>: escolha um cenário e acompanhe uma mensagem do começo ao fim.</sub>
+</p>
+
 Um companheiro de IA leve para um único canal da Twitch. Ele fica no chat como um viewer animado: responde quando você chama por voz ou pelo chat (escrevendo ou falando), olha a sua gameplay pelo OBS, pesquisa na internet informações do jogo e cuida de algumas tarefas de moderação. No Path of Exile 2 ele vira coach e diz o que fazer com cada item que você copia. Tudo isso sem deixar o jogo ou a live mais pesados.
 
 O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpático e engraçado, e nunca deixa uma menção sem resposta: quando não tem nada útil para dizer, conta uma piada gamer.
@@ -38,7 +46,7 @@ O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpá
  PoE2: Ctrl+C num item ──► leitor de itens ──► veredito (poe.ninja + trade oficial) ──► chat ou voz
 ```
 
-Tudo roda em um único event loop do `asyncio`. O trabalho que trava (prints, Whisper) roda em threads, e cada tarefa longa é supervisionada: uma chamada de API que falha ou uma queda de rede nunca derruba o bot no meio da live. Há um diagrama interativo em [docs/architecture-flow.html](docs/architecture-flow.html).
+Tudo roda em um único event loop do `asyncio`. O trabalho que trava (prints, Whisper) roda em threads, e cada tarefa longa é supervisionada: uma chamada de API que falha ou uma queda de rede nunca derruba o bot no meio da live. O diagrama animado do topo está em [docs/architecture-flow.html](docs/architecture-flow.html) e publicado no [GitHub Pages](https://dtech1234.github.io/DTechbot/architecture-flow.html).
 
 ## Tecnologias
 
