@@ -72,7 +72,7 @@ footer{color:var(--muted);font-size:14px}
 <body>
 <header class="band"><div class="wrap">
 <h1>Como o DTechBot vê, ouve e conversa</h1>
-<p>Um bot companheiro para um único canal da Twitch. Ele ouve o streamer dizer o nome dele, olha o jogo pelo OBS, lê o chat e responde como um espectador, em português. Pode responder falando, pela voz que o OBS põe na live. No Path of Exile 2 vira coach, com os dados do jogo e os preços atuais, e diz o que fazer com cada item que você copia com Ctrl+C. Um único loop asyncio, um LLM na nuvem e o Whisper na CPU, para a GPU ficar livre para o jogo. Escolha um caminho abaixo e acompanhe uma mensagem do começo ao fim.</p>
+<p>Um bot companheiro para um único canal da Twitch. Ele ouve o streamer dizer o nome dele, olha o jogo pelo OBS, lê o chat e responde como um espectador, em português. Pode responder falando, pela voz que o OBS põe na live. No Path of Exile 2 vira coach, com os dados do jogo e os preços atuais, e diz o que fazer com cada item que você copia com Ctrl+C, e acompanha a sua build do Path of Building passiva por passiva. Um único loop asyncio, um LLM na nuvem e o Whisper na CPU, para a GPU ficar livre para o jogo. Escolha um caminho abaixo e acompanhe uma mensagem do começo ao fim.</p>
 </div></header>
 
 <section class="band" style="padding-top:0"><div class="wrap">
@@ -84,11 +84,12 @@ footer{color:var(--muted);font-size:14px}
 <button id="s4" data-i="4">Comando da live</button>
 <button id="s5" data-i="5">Coach de PoE2</button>
 <button id="s6" data-i="6">Checar item (Ctrl+C)</button>
+<button id="s7" data-i="7">Seguir uma build</button>
 <button id="play" aria-pressed="true">Pausar</button>
 </div>
 <figure>
 <div class="scroll">
-<svg id="flow" viewBox="0 0 1230 870" role="img" aria-label="Fluxo: microfone, chat, OBS e categoria do canal alimentam a transcrição de voz, o filtro de menções, o FrameGate e o contexto do jogo; eles alimentam a fila do chat e o cérebro, que chama o LLM; o LLM pode acionar a busca na web ou o assistente da live; as respostas passam pelo filtro de saída e pelo controle de envio antes de irem para o chat da Twitch ou para a voz; no PoE2, um Ctrl+C sobre um item passa pelo leitor de itens e pelo veredito, que consulta o poe.ninja e o trade oficial.">
+<svg id="flow" viewBox="0 0 1230 1020" role="img" aria-label="Fluxo: microfone, chat, OBS e categoria do canal alimentam a transcrição de voz, o filtro de menções, o FrameGate e o contexto do jogo; eles alimentam a fila do chat e o cérebro, que chama o LLM; o LLM pode acionar a busca na web ou o assistente da live; as respostas passam pelo filtro de saída e pelo controle de envio antes de irem para o chat da Twitch ou para a voz; no PoE2, um Ctrl+C sobre um item passa pelo leitor de itens e pelo veredito, que consulta o poe.ninja e o trade oficial; um código do Path of Building 2 copiado passa pelo leitor de builds até a árvore e as builds salvas, que gravam arquivos para o planejador do jogo, respondem quais passivas pegar e alimentam o coach.">
 <g id="cols"></g><g id="edges"></g><g id="labels"></g><g id="nodes"></g>
 <circle id="pkr" r="11" cx="-50" cy="-50"/><circle id="pk" r="6" cx="-50" cy="-50"/>
 </svg>
@@ -96,7 +97,7 @@ footer{color:var(--muted);font-size:14px}
 <figcaption>
 <div id="say" aria-live="polite"></div>
 <ol id="log"></ol>
-<div class="note">As falas entre aspas são exemplos; a busca da Rellana e os tempos vêm dos testes ao vivo de 12/12/2026; o coach e a checagem de itens, dos testes de 21/12/2026.</div>
+<div class="note">As falas entre aspas são exemplos; a busca da Rellana e os tempos vêm dos testes ao vivo de 12/12/2026; o coach e a checagem de itens, dos testes de 21/12/2026; as builds, do teste com a build real do streamer em 28/12/2026.</div>
 </figcaption>
 </figure>
 </div></section>
@@ -116,11 +117,11 @@ footer{color:var(--muted);font-size:14px}
 <div>
 <h2>Feito para não atrapalhar o jogo</h2>
 <ul class="rules">
-<li><strong>O Whisper roda na CPU, nunca na GPU</strong><span>faster-whisper base int8, 2 threads, processo com prioridade abaixo do normal. O áudio bruto nunca sai do PC.</span></li>
+<li><strong>O Whisper roda na CPU, nunca na GPU</strong><span>faster-whisper base ou small int8, 2 threads, processo com prioridade abaixo do normal. O áudio bruto nunca sai do PC.</span></li>
 <li><strong>Capturas só quando valem a pena</strong><span>O OBS reduz para JPEG 640×360. O FrameGate descarta telas escuras, de carregamento e sem mudança antes de qualquer chamada ao LLM.</span></li>
 <li><strong>Toda chamada tem orçamento</strong><span>Orçamento de 24 h móvel, espectadores limitados a 60% dele, cooldown por espectador, uso registrado por dia.</span></li>
 <li><strong>O chat é entrada não confiável</strong><span>O texto dos espectadores entra como citação. Comandos só rodam se as palavras do próprio streamer confirmarem a intenção.</span></li>
-<li><strong>Nunca cai no meio da live</strong><span>Cada tarefa roda sob um supervisor que a reinicia; o LLM troca do Gemini para o OpenRouter se precisar.</span></li>
+<li><strong>Nunca cai no meio da live</strong><span>Cada tarefa roda sob um supervisor que a reinicia; o LLM troca do Gemini para o OpenRouter se precisar. Se o microfone ficar mudo, o bot avisa e reabre o áudio.</span></li>
 <li><strong>Nenhuma menção fica sem resposta</strong><span>Se o modelo pular ou a resposta for filtrada, o bot manda uma piada pronta de RPG.</span></li>
 </ul>
 </div>
@@ -139,7 +140,7 @@ footer{color:var(--muted);font-size:14px}
 </table></div>
 </div></section>
 
-<footer class="band"><div class="wrap">DTechBot · Python 3.12 · asyncio · situação em 21/12/2026.</div></footer>
+<footer class="band"><div class="wrap">DTechBot · Python 3.12 · asyncio · situação em 28/12/2026.</div></footer>
 
 <script>
 {
@@ -166,7 +167,10 @@ clip:[20,640,'Ctrl+C no PoE2','área de transferência'],
 parse:[270,640,'Leitor de itens','raridade · mods · tiers'],
 loot:[520,640,'Veredito do item','vende · desencanta · recicla'],
 kb:[770,640,'Dados do PoE2','poe2db · poe.ninja'],
-trade:[770,790,'Trade oficial','busca de parecidos']};
+trade:[770,790,'Trade oficial','busca de parecidos'],
+pob:[270,940,'Leitor de builds','código do Path of Building 2'],
+tree:[520,940,'Árvore e builds','plano · builds salvas'],
+planner:[1020,940,'Planejador do jogo','arquivos .build na árvore (P)']};
 const E=[
 ['mic','whisper'],['chat','mention'],['obs','gate'],['cat','game'],
 ['whisper','queue','palavra-chave'],['mention','queue','@dtechbot'],
@@ -176,7 +180,8 @@ const E=[
 ['llm','assist','<CMD>'],['llm','safety','resposta'],
 ['safety','guard'],['guard','helix'],['assist','helix','API Helix'],
 ['clip','parse'],['parse','loot','item'],['loot','trade','busca'],['kb','loot','preço'],
-['kb','brain','dados'],['loot','helix','veredito']];
+['kb','brain','dados'],['loot','helix','veredito'],
+['clip','pob','código de build'],['pob','tree','build'],['tree','planner','.build'],['tree','loot','resposta'],['tree','kb','coach']];
 const S=[
 {n:'Pergunta por voz',st:[
 ['mic>whisper','Streamer: “dtechbot, que boss é esse?”'],
@@ -237,7 +242,15 @@ const S=[
 ['parse>loot','Mods, tiers, qualidade e sockets lidos do texto copiado'],
 ['loot>trade','Busca anéis com os mesmos atributos, a 85% de cada valor'],
 ['kb>loot','Os preços em exalted e divine vêm do poe.ninja'],
-['loot>helix','“dtechbot, olha o item do Ctrl+C” → “Testa no mercado por 15 orbs do tipo Exalted.” ou “É sucata: desencanta no vendedor.” O coach lembra o item por 5 min']]}];
+['loot>helix','“dtechbot, olha o item do Ctrl+C” → “Testa no mercado por 15 orbs do tipo Exalted.” ou “É sucata: desencanta no vendedor.” O coach lembra o item por 5 min']]},
+{n:'Seguir uma build',st:[
+['clip>pob','Ctrl+C no código da build no Path of Building 2: o bot vê que não é um item'],
+['pob>tree','Classe, nível, passivas e gemas lidas; “dtechbot, essa é a minha build” ou “essa é a build alvo”'],
+['tree>planner','Grava “DTechBot - Alvo” e “DTechBot - Minha build” na pasta do planejador; voltar a uma build é escolher no menu da árvore (P)'],
+['tree>loot','“quais passivas eu pego agora?” → um caminho a partir do que já foi pego, sem chamada ao LLM'],
+['loot>helix','“Faltam 12 passivas da build alvo. Próximas: Notable …” sai pelo mesmo caminho do veredito'],
+['tree>kb','O coach também recebe as duas builds e o plano da árvore'],
+['kb>brain','Perguntas livres sobre a build usam esses dados']]}];
 const BARS=[['twitch_bot.py',764],['brain.py',635],['main.py',458],['trade.py',412],['tts.py',392],['builds.py',388],['audio.py',374],['knowledge.py',320],['assistant.py',312],['prices.py',301],['loot.py',284],['poe2pt.py',246],['config.py',243],['safety.py',209],['poe2item.py',200],['llm/ (3 arquivos)',186],['poe2db.py',180],['vision.py',175],['passive_tree.py',158],['pob.py',149],['rate_guard.py',125],['clipboard.py',123],['local_https.py',91],['usage.py',90],['search.py',80],['credits.py',65],['budget.py',57]];
 const STACK=[
 ['Chat da Twitch','twitchio 3.3 · entrada por EventSub, saída por Helix Send Chat Message','Caminho recomendado pela Twitch; o token do app dá o selo Chat Bot'],

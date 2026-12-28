@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://dtech1234.github.io/DTechbot/architecture-flow.html">
-    <img src="docs/architecture.png" alt="Diagrama de como o DTechBot funciona: entradas (microfone, chat, OBS, Ctrl+C no PoE2), cérebro, IA e saída no chat ou em voz" width="860">
+    <img src="docs/architecture.png" alt="Diagrama de como o DTechBot funciona: entradas (microfone, chat, OBS, Ctrl+C de item ou de build no PoE2), cérebro, IA e saída no chat, em voz ou no planejador de builds do jogo" width="860">
   </a>
   <br>
   <sub>▶️ <a href="https://dtech1234.github.io/DTechbot/architecture-flow.html">Clique na imagem para ver o diagrama animado</a>: escolha um cenário e acompanhe uma mensagem do começo ao fim.</sub>
