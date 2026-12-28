@@ -22,6 +22,7 @@ from src.knowledge import KnowledgeBase, is_poe2
 from src.prices import PriceBook
 from src.clipboard import Clipboard, watch_items
 from src.loot import ItemChecks, LootAdvisor, asks_item_check, describe, read_item
+from src.builds import BuildBook
 from src.trade import TradeClient
 from src.usage import UsageMeter
 from src.twitch_bot import TwitchChat
@@ -110,6 +111,7 @@ async def chat_loop(
     credit: CreditCommand | None = None,
     items: ItemChecks | None = None,
     item_out: Mouth | None = None,
+    builds: BuildBook | None = None,
 ) -> None:
     out = mouth or chat  # replies: chat, voice or both (BOT_REPLY_MODE)
     while True:
@@ -145,6 +147,13 @@ async def chat_loop(
             log.info("item verdict asked: %s", line)
             await (item_out or out).send(line, priority=True)
             continue
+        if builds is not None and msg.is_broadcaster and brain.is_addressed(msg):
+            # "essa é a minha build" / "build alvo" / "quais passivas eu pego?": no LLM call
+            answer = await builds.command(msg.text)
+            if answer:
+                log.info("build answer: %s", answer[:200])
+                await (item_out or out).send(answer, priority=True)
+                continue
         if watch is not None:
             warning = watch.check(msg)
             if warning:
@@ -245,7 +254,8 @@ async def price_loop(brain: Brain, prices: PriceBook, every_s: float = 300.0) ->
 
 
 async def loot_loop(
-    brain: Brain, advisor: LootAdvisor, out: Mouth, checks: ItemChecks, announce: bool = False
+    brain: Brain, advisor: LootAdvisor, out: Mouth, checks: ItemChecks, announce: bool = False,
+    builds: BuildBook | None = None,
 ) -> None:
     """Ctrl+C over an item in game -> where to sell it and for how much, or disenchant/salvage."""
     refreshing: set[asyncio.Task] = set()
@@ -280,7 +290,14 @@ async def loot_loop(
         else:
             log.info("item check: %s → %s", item.name, line)
 
-    await watch_items(on_item)
+    async def on_build(code: str) -> None:
+        if builds is None:
+            return
+        answer = builds.copied(code)
+        if answer:
+            await out.send(answer, priority=True)
+
+    await watch_items(on_item, on_build=on_build)
 
 
 def voice_message(settings: Settings, transcript: str) -> ChatMessage:
@@ -354,6 +371,10 @@ async def run() -> None:
         log.info("vision is off (VISION_ENABLED=false)")
     credit = CreditCommand() if settings.credit else None
     checks = ItemChecks() if trade is not None else None
+    builds = BuildBook() if trade is not None else None
+    if builds is not None:
+        await builds.load()
+        brain.build_context = builds.context
     loot_out = Mouth(chat, speaker, loot_mode)
     tasks = [
         asyncio.create_task(supervise("twitch", chat.start)),
@@ -361,7 +382,8 @@ async def run() -> None:
             supervise(
                 "chat",
                 lambda: chat_loop(
-                    chat, brain, camera, assistant, watch, mouth, credit, checks, loot_out
+                    chat, brain, camera, assistant, watch, mouth, credit, checks, loot_out,
+                    builds,
                 ),
             )
         ),
@@ -378,7 +400,9 @@ async def run() -> None:
             asyncio.create_task(
                 supervise(
                     "loot",
-                    lambda: loot_loop(brain, advisor, loot_out, checks, settings.loot_announce),
+                    lambda: loot_loop(
+                        brain, advisor, loot_out, checks, settings.loot_announce, builds
+                    ),
                 )
             )
         )

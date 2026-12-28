@@ -151,6 +151,8 @@ class Brain:
         # the pin is removed or the streamer talks to the bot again.
         self.away = False
         self._last_item: tuple[float, str] | None = None  # (when, summary) of a Ctrl+C item check
+        # The streamer's PoE2 builds (src/builds.py BuildBook.context), set by main.
+        self.build_context: Callable[[], str | None] | None = None
         self._topics: deque[str] = deque(maxlen=12)  # recent unprompted comments
         self._last_mention_reply = float("-inf")
         self._per_user_cooldown = per_user_cooldown_s
@@ -383,6 +385,10 @@ class Brain:
             item = self.recent_item()
             if item:
                 parts.append(item)
+            if self.build_context is not None:
+                builds = self.build_context()
+                if builds:
+                    parts.append(builds)
             if self._knowledge is not None:
                 kb = self._knowledge.context(text, query)
                 if kb:

@@ -10,7 +10,7 @@ You are the AI/brain engineer on the DTechBot squad. Read `CLAUDE.md` first and 
 Responsibilities:
 - `src/llm/`: one small async provider interface (text + image in, text out) with adapters per provider, plus timeouts, retries with backoff and graceful failure (returns `None` and logs, never raises into the main loop).
 - `src/brain.py`: builds prompts from the persona, recent chat, the latest frame/transcript and short memory. Decides **whether** to speak (cooldowns, activity, frame change, direct mention) before deciding **what** to say.
-- PoE2 coach and item checks: `src/search.py`, `src/knowledge.py`, `src/poe2db.py`, `src/prices.py`, `src/trade.py` and `src/loot.py` (game data, poe.ninja prices, trade-site price checks, sell/disenchant/salvage verdicts).
+- PoE2 coach and item checks: `src/search.py`, `src/knowledge.py`, `src/poe2db.py`, `src/prices.py`, `src/trade.py`, `src/loot.py`, `src/poe2pt.py`, `src/pob.py`, `src/passive_tree.py` and `src/builds.py` (game data, poe.ninja prices, trade-site price checks, sell/disenchant/salvage verdicts, Portuguese copies, PoB2 builds and passive-tree plans).
 - Budget: count calls per minute and per day, and stay under the provider's free-tier limits from config.
 - Prompt-injection safety: chat goes into the prompt as quoted, delimited data. Work with `safety.py` for output filtering.
 

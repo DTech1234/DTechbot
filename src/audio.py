@@ -26,6 +26,11 @@ VOICE_WORDS_PATH = Path(__file__).parent / "persona" / "voice_words.txt"
 WHISPER_RATE = 16_000
 BLOCK_S = 0.03  # 30 ms analysis blocks
 MAX_QUEUE_BLOCKS = 2_000  # ~60 s of audio; older blocks are dropped if we fall behind
+# A working mic always picks up some room noise. Peaks this low for this long mean
+# digital silence: the mic is muted, or another program holds it in exclusive mode.
+DEAD_PEAK = 2e-4
+DEAD_AFTER_S = 20.0
+DEAD_WARN_EVERY_S = 300.0
 
 # "dtechbot" as Whisper tends to spell it: "DTech Bot", "de tech bot", "detec bot"...
 # Matched on the text with accents, punctuation and spaces removed.
@@ -253,6 +258,8 @@ class VoiceListener:
         self._game = game  # the stream's category: picks the game's words for Whisper
         self._prompts: dict[str | None, str] = {}
         self._prompt = self._prompt_for(None)
+        self._dead_warned = float("-inf")  # last "mic gives only silence" warning
+        self._reopened = False  # reopened once for this silent spell already
 
     def _prompt_for(self, game: str | None) -> str:
         if game not in self._prompts:
@@ -315,9 +322,31 @@ class VoiceListener:
             dtype="float32", callback=callback,
         )
         log.info("listening on mic: %s (%d Hz)", info["name"], rate)
+        dead_blocks, dead_limit = 0, int(DEAD_AFTER_S / BLOCK_S)
         with stream:
             while True:
                 data = await queue.get()
+                if data.size and float(np.max(np.abs(data))) < DEAD_PEAK:
+                    dead_blocks += 1
+                    if dead_blocks == dead_limit:
+                        now = loop.time()
+                        if now - self._dead_warned > DEAD_WARN_EVERY_S:
+                            self._dead_warned = now
+                            log.warning(
+                                "the mic '%s' has given only silence for %.0fs: is it muted, or "
+                                "is another program holding it (Windows Sound > Recording > "
+                                "Properties > Advanced > untick 'Allow applications to take "
+                                "exclusive control')?", info["name"], DEAD_AFTER_S,
+                            )
+                        if not self._reopened:
+                            self._reopened = True
+                            log.info("reopening the mic")
+                            return  # the supervisor starts the listener again
+                else:
+                    if dead_blocks >= dead_limit:
+                        log.info("the mic is picking up sound again")
+                    dead_blocks = 0
+                    self._reopened = False
                 if self._muted is not None and self._muted():
                     segmenter.reset()  # drop anything half-heard (likely the bot's own voice)
                     continue

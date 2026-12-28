@@ -238,16 +238,17 @@ const S=[
 ['loot>trade','Busca anéis com os mesmos atributos, a 85% de cada valor'],
 ['kb>loot','Os preços em exalted e divine vêm do poe.ninja'],
 ['loot>helix','“dtechbot, olha o item do Ctrl+C” → “Testa no mercado por 15 orbs do tipo Exalted.” ou “É sucata: desencanta no vendedor.” O coach lembra o item por 5 min']]}];
-const BARS=[['twitch_bot.py',764],['brain.py',629],['main.py',430],['tts.py',392],['trade.py',377],['knowledge.py',320],['assistant.py',312],['audio.py',310],['prices.py',301],['loot.py',273],['config.py',243],['safety.py',209],['poe2item.py',196],['llm/ (3 arquivos)',186],['poe2db.py',180],['vision.py',175],['rate_guard.py',125],['clipboard.py',112],['local_https.py',91],['usage.py',90],['search.py',80],['credits.py',65],['budget.py',57]];
+const BARS=[['twitch_bot.py',764],['brain.py',635],['main.py',458],['trade.py',412],['tts.py',392],['builds.py',388],['audio.py',374],['knowledge.py',320],['assistant.py',312],['prices.py',301],['loot.py',284],['poe2pt.py',246],['config.py',243],['safety.py',209],['poe2item.py',200],['llm/ (3 arquivos)',186],['poe2db.py',180],['vision.py',175],['passive_tree.py',158],['pob.py',149],['rate_guard.py',125],['clipboard.py',123],['local_https.py',91],['usage.py',90],['search.py',80],['credits.py',65],['budget.py',57]];
 const STACK=[
 ['Chat da Twitch','twitchio 3.3 · entrada por EventSub, saída por Helix Send Chat Message','Caminho recomendado pela Twitch; o token do app dá o selo Chat Bot'],
 ['Visão','OBS WebSocket GetSourceScreenshot','Só o que os espectadores já veem; o OBS reduz e comprime'],
-['Voz','faster-whisper base int8 + VAD por energia + passada Silero','Local e só na CPU; nenhum áudio bruto vai para a nuvem'],
+['Voz','faster-whisper (base ou small) int8 + VAD por energia + passada Silero','Local e só na CPU; nenhum áudio bruto vai para a nuvem'],
 ['LLM','Gemini 3.5 Flash-Lite, reserva no OpenRouter','Um cliente compatível com OpenAI; troca por configuração'],
 ['Busca','Tavily, 1.000 créditos grátis por mês','O grounding do Gemini deu 429 no plano grátis'],
 ['Voz de saída','edge-tts (Antonio e Francisca disputam cada frase) + Piper local de reserva','Grátis; toca a voz que chegar primeiro, e o bot sempre fala'],
 ['Dados do PoE2','Cópia local do poe2db.tw + preços do poe.ninja','O Maxroll proíbe scraping e RAG; poe2db é CC BY-NC-SA'],
 ['Checar item','Área de transferência + busca oficial do trade','Uma busca por Ctrl+C, seguindo os limites que o site informa'],
+['Builds do PoE2','Código do Path of Building 2 + árvore oficial da GGG + arquivo .build','O jogo destaca as passivas recomendadas na própria árvore (P)'],
 ['Segurança','Entrada citada, filtro de saída, lista de bloqueio, controle de envio','O chat não é confiável; a Twitch silencia bots que fazem spam']];
 
 const ns='http://www.w3.org/2000/svg',$=id=>document.getElementById(id);

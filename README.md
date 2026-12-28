@@ -21,6 +21,7 @@ O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpá
 - **🔎 Ajudante de jogo.** Para dados exatos (drops, builds, localizações) ele pesquisa na internet com o Tavily e responde com base nos resultados, em vez de inventar.
 - **🧙 Coach de Path of Exile 2.** Quando a categoria da live é Path of Exile 2, ele responde como um jogador experiente, consultando uma base local com os dados do jogo (uniques, gemas de skill e suporte, passivas, keystones, ascendências) tirada do [poe2db.tw](https://poe2db.tw), e os preços atuais do [poe.ninja](https://poe.ninja). Sabe dizer quanto vale um item, o que vale a pena vender e quais suportes combinam com uma skill. Monte a base uma vez com `scripts\build_poe2_kb.py`.
 - **💰 Checagem de itens do PoE2.** Aperte Ctrl+C sobre um item no jogo (Ctrl+Alt+C mostra também os tiers) e pergunte "dtechbot, olha o item do Ctrl+C". A resposta segue sempre o mesmo padrão: **"Testa no mercado por X orbs do tipo Y"** (Exalted ou Divine) quando vale vender, ou **"É sucata"** e o que fazer com ele (desencantar no vendedor ou reciclar no Salvage Bench). Usa o poe.ninja para moedas, gemas e uniques, e a busca oficial do trade para itens raros. Funciona com o jogo em inglês ou em português (os atributos em português são traduzidos pelo trade oficial brasileiro). Ajustes em `LOOT_CHECK`, `LOOT_MIN_SELL_EXALTED`, `LOOT_REPLY` e `LOOT_ANNOUNCE`.
+- **🌳 Builds do PoE2.** No Path of Building 2, importe o seu personagem e clique em *Export → Copy* ("Ctrl+C de build"): o bot reconhece o código e pergunta se é **a sua build** ou **a build alvo** (o código de um guia que você quer seguir). Depois, "dtechbot, quais passivas eu pego agora?" lista as próximas passivas do guia na ordem do caminho, já escolhendo a árvore certa para o seu nível quando o guia tem várias (Lv 30, Lv 60...). Ele também escreve arquivos `.build` na pasta do Build Planner do jogo: aperte **P**, escolha "DTechBot - Alvo" no menu e as passivas recomendadas aparecem destacadas na árvore, com os próximos passos marcados. Cada build sua salva vira "DTechBot - Minha build <data>", e voltar para ela é só escolher no mesmo menu. Usa a árvore oficial publicada pela GGG; sem chamada de IA.
 - **🛠️ Assistente da live (só o streamer, por voz ou chat):**
   - mudar o título da live ou a categoria do jogo
   - fixar ou desfixar uma mensagem ("fixa que fui almoçar")
@@ -232,6 +233,16 @@ No OBS, se o **Áudio da Área de Trabalho** já é capturado, a voz já vai par
 2. Coloque um contato seu (e-mail ou Discord) em `POE_NINJA_CONTACT=`: o poe.ninja pede isso para usar a API de preços.
 3. Com a categoria da live em Path of Exile 2, o bot vira coach. Aperte **Ctrl+C** sobre um item no jogo (em inglês ou português) e diga "dtechbot, olha o item do Ctrl+C" (troque pelo nome do seu bot). Ele responde "Testa no mercado por X orbs do tipo Y" ou "É sucata". Com `LOOT_ANNOUNCE=true` ele fala sozinho logo depois do Ctrl+C. Teste sem a Twitch com `.venv\Scripts\python.exe scripts\loot_test.py`.
 
+### Passo 15 (opcional). Seguir uma build no PoE2
+
+1. Instale o [Path of Building 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases) e importe o seu personagem (aba *Import/Export Build*, pelo nome da conta).
+2. Clique em **Export → Copy**. O bot escreve no chat que recebeu a build. Diga "dtechbot, essa é a minha build".
+3. Abra o guia que você quer seguir no PoB (*Import* do código do guia), clique em **Export → Copy** e diga "dtechbot, essa é a build alvo".
+4. Pergunte "dtechbot, quais passivas eu pego agora?". No jogo, aperte **P** e escolha **DTechBot - Alvo** no menu do Build Planner para ver o caminho destacado.
+5. Para voltar a uma build antiga, escolha **DTechBot - Minha build <data>** no mesmo menu. "dtechbot, volta pra build anterior" lista as que estão salvas.
+
+Repita o passo 2 sempre que subir de nível ou mudar a árvore, para o bot saber onde você está.
+
 ### Personalizar o seu bot
 
 - **Nome:** o bot se chama pelo nome da conta (`TWITCH_BOT_LOGIN`) no chat, na voz e na personalidade.
@@ -327,6 +338,9 @@ src/
   clipboard.py       vigia o Ctrl+C de itens na área de transferência
   poe2item.py        lê o texto de um item copiado no PoE2
   poe2pt.py          traduz a cópia do jogo em português para o inglês
+  pob.py             lê o código de build do Path of Building 2
+  passive_tree.py    árvore oficial de passivas (caminho até as passivas do guia)
+  builds.py          sua build, a build alvo, comandos e arquivos .build do jogo
   trade.py           busca de itens parecidos no trade oficial
   loot.py            veredito: vender (onde e por quanto), desencantar ou reciclar
   safety.py          limpeza da entrada e filtro da saída
@@ -344,6 +358,7 @@ tests/               testes com pytest (sem chamar APIs de verdade)
 - Os prints e o chat vão para o provedor de IA. O plano grátis do Gemini pode usar esses dados para melhorar os produtos do Google, por isso o bot só captura o que o OBS já mostra para os viewers.
 - O texto das respostas faladas vai para o serviço de voz da Microsoft (edge-tts). A voz local de reserva roda no seu PC.
 - A checagem de itens lê a área de transferência só quando ela muda, e descarta sem registrar tudo o que não for um item do PoE2. Os atributos do item vão para a busca oficial do trade. Com o jogo em português, o bot baixa uma vez por semana a lista de atributos do trade brasileiro e a de nomes do Exiled Exchange 2 (GitHub).
+- As builds que você copia ficam em `data/builds/` e os arquivos `DTechBot - *.build` na pasta do Build Planner do jogo; o bot nunca mexe em outros arquivos de lá.
 - Os dados do PoE2 ficam em `data/`, fora do git (o conteúdo do poe2db é CC BY-NC-SA, para uso pessoal).
 - Os segredos ficam só no `.env`, que fica fora do git junto com o `tokens.db` e a pasta `certs/`.
 

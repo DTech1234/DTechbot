@@ -13,6 +13,7 @@ import sys
 from typing import Awaitable, Callable
 
 from src.poe2item import looks_like_item
+from src.pob import looks_like_pob
 
 log = logging.getLogger(__name__)
 
@@ -88,8 +89,10 @@ async def watch_items(
     on_item: Callable[[str], Awaitable[None]],
     clipboard: Clipboard | None = None,
     poll_s: float = POLL_S,
+    on_build: Callable[[str], Awaitable[None]] | None = None,
 ) -> None:
-    """Call `on_item(text)` for each new PoE2 item text copied to the clipboard."""
+    """Call `on_item(text)` for each new PoE2 item text copied to the clipboard, and
+    `on_build(code)` for each Path of Building build code ("Ctrl+C de build")."""
     clip = clipboard or Clipboard()
     if not clip.available:
         log.info("item checks off: the clipboard is only readable on Windows")
@@ -104,7 +107,15 @@ async def watch_items(
             continue
         last_seq = seq
         text = await asyncio.to_thread(clip.read_text)
-        if not text or not looks_like_item(text):
+        if not text:
+            continue
+        if on_build is not None and not looks_like_item(text):
+            if await asyncio.to_thread(looks_like_pob, text):
+                if text != last_text or loop.time() - last_at >= REPEAT_S:
+                    last_text, last_at = text, loop.time()
+                    await on_build(text)
+            continue  # not an item: never logged
+        if not looks_like_item(text):
             continue  # not a PoE2 item: never logged
         if text == last_text and loop.time() - last_at < REPEAT_S:
             continue  # the same item copied again right away
