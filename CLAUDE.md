@@ -152,6 +152,7 @@ The bot picks up each grant immediately, without a restart. Bot tokens are store
 - OBS screenshot of the **program scene** (overlays, webcam, alerts included) or of the **game source** only? Must avoid Studio Mode (the screenshot may show the preview instead of the program).
 - Hands-on tests: OBS dropped/render frames while capturing every 10 s; HDR→SDR colours; Whisper `base` vs. `small` with the owner's voice and mixed Portuguese/English; mic shared with OBS. Alternative for audio: route the mic out of OBS or through VB-Cable.
 - Persona tuning (v1 lives in `src/persona/`): community nickname for viewers and for the owner; main RPGs played; channel in-jokes and custom emote names; how hard the bot may roast the streamer; whether it admits being a bot when sincerely asked (currently a playful deflection); spoiler policy; how much profanity; extra blocklist terms. The politics terms in the blocklist can be removed.
+- Idea (owner, 2026-12-27, not planned yet): a release with a simple interface for non-programmers (installer/.exe, a settings window instead of editing `.env`, start/stop button, login links as buttons), published as a GitHub Release.
 - How often should the bot speak unprompted? (Initial guess: every 2–5 min, scaled by chat activity)
 
 ## 11. Decisions Log
