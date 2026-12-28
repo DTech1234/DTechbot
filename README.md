@@ -20,7 +20,7 @@ O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpá
 - **👀 Visão quando você pede.** Quando você pergunta algo como "que boss é esse?", ele tira um print pequeno do OBS (JPEG 640×360) e manda para a IA. Telas pretas, de carregamento ou que não mudaram são ignoradas.
 - **🔎 Ajudante de jogo.** Para dados exatos (drops, builds, localizações) ele pesquisa na internet com o Tavily e responde com base nos resultados, em vez de inventar.
 - **🧙 Coach de Path of Exile 2.** Quando a categoria da live é Path of Exile 2, ele responde como um jogador experiente, consultando uma base local com os dados do jogo (uniques, gemas de skill e suporte, passivas, keystones, ascendências) tirada do [poe2db.tw](https://poe2db.tw), e os preços atuais do [poe.ninja](https://poe.ninja). Sabe dizer quanto vale um item, o que vale a pena vender e quais suportes combinam com uma skill. Monte a base uma vez com `scripts\build_poe2_kb.py`.
-- **💰 Checagem de itens do PoE2.** Aperte Ctrl+C sobre um item no jogo (Ctrl+Alt+C mostra também os tiers) e pergunte "dtechbot, olha o item do Ctrl+C". A resposta segue sempre o mesmo padrão: **"Testa no mercado por X orbs do tipo Y"** (Exalted ou Divine) quando vale vender, ou **"É sucata"** e o que fazer com ele (desencantar no vendedor ou reciclar no Salvage Bench). Usa o poe.ninja para moedas, gemas e uniques, e a busca oficial do trade para itens raros. Cliente do jogo em inglês. Ajustes em `LOOT_CHECK`, `LOOT_MIN_SELL_EXALTED`, `LOOT_REPLY` e `LOOT_ANNOUNCE`.
+- **💰 Checagem de itens do PoE2.** Aperte Ctrl+C sobre um item no jogo (Ctrl+Alt+C mostra também os tiers) e pergunte "dtechbot, olha o item do Ctrl+C". A resposta segue sempre o mesmo padrão: **"Testa no mercado por X orbs do tipo Y"** (Exalted ou Divine) quando vale vender, ou **"É sucata"** e o que fazer com ele (desencantar no vendedor ou reciclar no Salvage Bench). Usa o poe.ninja para moedas, gemas e uniques, e a busca oficial do trade para itens raros. Funciona com o jogo em inglês ou em português (os atributos em português são traduzidos pelo trade oficial brasileiro). Ajustes em `LOOT_CHECK`, `LOOT_MIN_SELL_EXALTED`, `LOOT_REPLY` e `LOOT_ANNOUNCE`.
 - **🛠️ Assistente da live (só o streamer, por voz ou chat):**
   - mudar o título da live ou a categoria do jogo
   - fixar ou desfixar uma mensagem ("fixa que fui almoçar")
@@ -230,14 +230,14 @@ No OBS, se o **Áudio da Área de Trabalho** já é capturado, a voz já vai par
 
 1. Baixe os dados do jogo uma vez (~35 min): `.venv\Scripts\python.exe scripts\build_poe2_kb.py`.
 2. Coloque um contato seu (e-mail ou Discord) em `POE_NINJA_CONTACT=`: o poe.ninja pede isso para usar a API de preços.
-3. Com a categoria da live em Path of Exile 2, o bot vira coach. Aperte **Ctrl+C** sobre um item no jogo (cliente em inglês) e diga "dtechbot, olha o item do Ctrl+C" (troque pelo nome do seu bot). Ele responde "Testa no mercado por X orbs do tipo Y" ou "É sucata". Com `LOOT_ANNOUNCE=true` ele fala sozinho logo depois do Ctrl+C. Teste sem a Twitch com `.venv\Scripts\python.exe scripts\loot_test.py`.
+3. Com a categoria da live em Path of Exile 2, o bot vira coach. Aperte **Ctrl+C** sobre um item no jogo (em inglês ou português) e diga "dtechbot, olha o item do Ctrl+C" (troque pelo nome do seu bot). Ele responde "Testa no mercado por X orbs do tipo Y" ou "É sucata". Com `LOOT_ANNOUNCE=true` ele fala sozinho logo depois do Ctrl+C. Teste sem a Twitch com `.venv\Scripts\python.exe scripts\loot_test.py`.
 
 ### Personalizar o seu bot
 
 - **Nome:** o bot se chama pelo nome da conta (`TWITCH_BOT_LOGIN`) no chat, na voz e na personalidade.
 - **Personalidade:** o jeito de falar, os exemplos e as piadas ficam em [src/persona/](src/persona/). Dá para editar no Bloco de Notas (ex.: `notepad src\persona\system_prompt.md`) e reiniciar o bot.
 - **Palavras proibidas:** `src\persona\blocklist.txt` (o bot nunca fala) e `src\persona\profanity.txt` (avisos de palavrão no chat).
-- **Nomes de jogos que a voz erra:** adicione em `src\persona\voice_words.txt`.
+- **Nomes de jogos que a voz erra:** adicione em `src\persona\voice_words.txt`. As palavras do topo valem sempre; as que ficam abaixo de um `[Nome do Jogo]` só entram quando a categoria da live é esse jogo (assim os nomes de um jogo não aparecem por engano na transcrição de outro).
 - Mantenha o crédito ao autor (veja a seção [Crédito obrigatório](#crédito-obrigatório-ao-autor)).
 
 ### Atualizar para a versão mais nova
@@ -326,6 +326,7 @@ src/
   prices.py          preços do PoE2 no poe.ninja
   clipboard.py       vigia o Ctrl+C de itens na área de transferência
   poe2item.py        lê o texto de um item copiado no PoE2
+  poe2pt.py          traduz a cópia do jogo em português para o inglês
   trade.py           busca de itens parecidos no trade oficial
   loot.py            veredito: vender (onde e por quanto), desencantar ou reciclar
   safety.py          limpeza da entrada e filtro da saída
@@ -342,7 +343,7 @@ tests/               testes com pytest (sem chamar APIs de verdade)
 - O áudio do microfone é transcrito no seu PC e nunca é enviado.
 - Os prints e o chat vão para o provedor de IA. O plano grátis do Gemini pode usar esses dados para melhorar os produtos do Google, por isso o bot só captura o que o OBS já mostra para os viewers.
 - O texto das respostas faladas vai para o serviço de voz da Microsoft (edge-tts). A voz local de reserva roda no seu PC.
-- A checagem de itens lê a área de transferência só quando ela muda, e descarta sem registrar tudo o que não for um item do PoE2. Os atributos do item vão para a busca oficial do trade.
+- A checagem de itens lê a área de transferência só quando ela muda, e descarta sem registrar tudo o que não for um item do PoE2. Os atributos do item vão para a busca oficial do trade. Com o jogo em português, o bot baixa uma vez por semana a lista de atributos do trade brasileiro e a de nomes do Exiled Exchange 2 (GitHub).
 - Os dados do PoE2 ficam em `data/`, fora do git (o conteúdo do poe2db é CC BY-NC-SA, para uso pessoal).
 - Os segredos ficam só no `.env`, que fica fora do git junto com o `tokens.db` e a pasta `certs/`.
 

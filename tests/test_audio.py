@@ -109,16 +109,35 @@ def test_voice_words_prompt(tmp_path) -> None:
     assert load_voice_words(tmp_path / "missing.txt").endswith("DTechBot.")
 
 
+def test_voice_words_follow_the_game(tmp_path) -> None:
+    from src.audio import load_voice_words
+
+    f = tmp_path / "w.txt"
+    f.write_text("chat\nboss\n\n[Path of Exile 2]\nExalted Orb\nCtrl C\n\n[Elden Ring]\nElden Ring\nTarnished\n",
+                 encoding="utf-8")
+    poe = load_voice_words(f, "Path of Exile 2")
+    assert "Exalted Orb" in poe and "chat" in poe and "Tarnished" not in poe
+    elden = load_voice_words(f, "ELDEN RING")
+    assert "Tarnished" in elden and "Exalted" not in elden
+    none = load_voice_words(f)  # no category: only game names
+    assert "Path of Exile 2" in none and "Elden Ring" in none
+    assert "Tarnished" not in none and "Exalted" not in none
+    other = load_voice_words(f, "Minecraft")
+    assert "chat" in other and "Tarnished" not in other and "Elden Ring" not in other
+    real = load_voice_words(game="Path of Exile 2")
+    assert "Divine Orb" in real and "Tarnished" not in real and "Malenia" not in real
+
+
 def test_whisper_prompt_echo_is_ignored() -> None:
     from src.audio import echoes_prompt, load_voice_words
 
-    prompt = load_voice_words()
+    prompt = load_voice_words(game="Anno 117: Pax Romana")
     assert echoes_prompt("O bot do chat se chama DTechBot.", "Live de RPG em português. O bot do chat se chama DTechBot.")
     assert echoes_prompt("DTechBot.", prompt)
-    assert echoes_prompt("Nomes: Elden Ring, Malenia, Radahn", prompt)
+    assert echoes_prompt("Nomes: título, chat, live", prompt)
     assert echoes_prompt("", prompt)
     assert not echoes_prompt("DTechBot, qual a fraqueza da Malenia?", prompt)
-    assert not echoes_prompt("acho que vou jogar Elden Ring hoje", prompt)
+    assert not echoes_prompt("acho que vou jogar Anno 117 hoje", prompt)
     assert "Pax Romana" in prompt
     # Real calls that mention a listed game must pass (live bug 2026-12-12).
     for real in (
@@ -128,4 +147,4 @@ def test_whisper_prompt_echo_is_ignored() -> None:
         assert not echoes_prompt(real, prompt)
         assert is_wake(real)
     assert is_wake("E o RTechBot, bora jogar")
-    assert echoes_prompt("Live de jogos em português. Nomes: Elden Ring", prompt)
+    assert echoes_prompt("Live de jogos em português. Nomes: título", prompt)

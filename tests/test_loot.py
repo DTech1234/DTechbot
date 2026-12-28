@@ -176,6 +176,23 @@ def test_query_sums_repeated_stats_and_skips_noise(tmp_path) -> None:
     assert ring_q["query"]["stats"][0]["type"] == "count"
 
 
+def test_armour_uses_local_stats(tmp_path) -> None:
+    # "% increased Evasion Rating" on a chest is the item's own (Local) stat on the trade site.
+    t = _client(tmp_path)
+    t._stats = build_stat_index({"result": [{"id": "explicit", "entries": [
+        {"id": "explicit.eva_global", "text": "#% increased Evasion Rating"},
+        {"id": "explicit.eva_local", "text": "#% increased Evasion Rating (Local)"},
+    ]}]})
+    chest = parse_item("Item Class: Body Armours\nRarity: Rare\nX\nSwiftstalker Coat\n--------\n"
+                       "Item Level: 75\n--------\n60% increased Evasion Rating\n26% increased Evasion Rating")
+    q, _ = t._query(chest, strict=True)
+    assert q["query"]["stats"][0]["filters"] == [{"id": "explicit.eva_local", "value": {"min": int(86 * 0.85)}}]
+    ring = parse_item("Item Class: Rings\nRarity: Rare\nX\nRuby Ring\n--------\n"
+                      "Item Level: 75\n--------\n20% increased Evasion Rating")
+    q, _ = t._query(ring, strict=True)
+    assert q["query"]["stats"][0]["filters"][0]["id"] == "explicit.eva_global"
+
+
 def test_unique_query_by_name(tmp_path) -> None:
     q, _ = _client(tmp_path)._query(parse_item(UNIQUE), strict=True)
     assert q["query"]["name"] == "Painter's Servant" and q["query"]["type"] == "Torn Gloves"

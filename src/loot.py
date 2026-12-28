@@ -24,7 +24,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Callable
 
-from src.poe2item import Item
+from src.poe2item import Item, parse_item
+from src.poe2pt import is_portuguese
 from src.prices import PriceBook
 from src.trade import IGNORED_RE, TradeClient, TradeResult, estimate
 
@@ -230,6 +231,16 @@ def describe(item: Item, verdict: Verdict) -> str:
         lines.append("Atributos: " + "; ".join(mods))
     lines.append(f"Veredito do preço: {verdict.text}")
     return "\n".join(lines)
+
+
+async def read_item(text: str, trade: TradeClient | None) -> Item | None:
+    """Parse a Ctrl+C copy; a Portuguese game client's copy is translated to English first."""
+    if is_portuguese(text):
+        tr = await trade.portuguese() if trade is not None else None
+        if tr is None:
+            return None
+        text = tr.translate(text)
+    return parse_item(text)
 
 
 # "dtechbot, olha o item do Ctrl C" (Whisper: "control C", "contro c", "ctrl+c", "copiei"...)

@@ -1,6 +1,7 @@
 r"""Mic test: prints everything the bot hears and marks when you called it.
 
-Run:  .venv\Scripts\python.exe scripts\voice_test.py   (Ctrl+C to stop)
+Run:  .venv\Scripts\python.exe scripts\voice_test.py [--game "Path of Exile 2"]   (Ctrl+C to stop)
+--game picks that game's words from src/persona/voice_words.txt, as the live category does.
 Nothing is sent to Twitch or to the AI.
 """
 from __future__ import annotations
@@ -26,7 +27,9 @@ async def main() -> None:
     for noisy in ("faster_whisper", "huggingface_hub", "httpx"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     settings = load_settings()
-    listener = VoiceListener(settings, on_wake=lambda _t: None, on_transcript=show)
+    game = sys.argv[sys.argv.index("--game") + 1] if "--game" in sys.argv[:-1] else None
+    listener = VoiceListener(settings, on_wake=lambda _t: None, on_transcript=show,
+                             game=(lambda: game) if game else None)
     print("Carregando... (na primeira vez baixa o modelo de voz, ~150 MB)", flush=True)
     await listener.run()
 

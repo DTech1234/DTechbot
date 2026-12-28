@@ -27,6 +27,12 @@ from src.poe2item import Item, Mod
 log = logging.getLogger(__name__)
 
 SITE = "https://www.pathofexile.com/api/trade2"
+SITE_PT = "https://br.pathofexile.com/api/trade2"  # same stat ids, Portuguese texts
+# Portuguese names of bases, uniques, currency and gems (Exiled Exchange 2, MIT)
+EE2_ITEMS_PT = (
+    "https://raw.githubusercontent.com/Kvan7/Exiled-Exchange-2/master/"
+    "renderer/public/data/pt/items.ndjson"
+)
 DATA_MAX_AGE_S = 7 * 24 * 3600
 MAX_WAIT_S = 6.0  # a price check that would wait longer for the rate limit is skipped
 FETCH_N = 10
@@ -139,6 +145,7 @@ class TradeClient:
         self._fetch_gate = RateGate("12:4:10,16:12:300,50:300:300")
         self._stats: dict[str, dict[str, str]] = {}  # kind -> normalized text -> stat id
         self._currency: dict[str, str] = {}  # trade id ('exalted') -> name ('Exalted Orb')
+        self._pt: object = None  # PtTranslator once loaded (Portuguese game client)
 
     # ----- public ---------------------------------------------------------------
     async def price(self, item: Item) -> TradeResult | None:
@@ -166,18 +173,42 @@ class TradeClient:
         found = self._lookup(mod)
         return found[0] if found else None
 
-    def _lookup(self, mod: Mod) -> tuple[str, bool] | None:
-        """(stat id, inverted). Inverted: '10% reduced X' is listed as 'increased X' (negative)."""
+    async def portuguese(self):
+        """A PtTranslator for the Portuguese game client, or None if its data can't be had."""
+        if self._pt is not None:
+            return self._pt
+        from src.poe2pt import PtTranslator
+
+        en = await self._data_file("stats")
+        pt = await self._data_file("trade_stats_pt.json", url=f"{SITE_PT}/data/stats")
+        names = await self._data_file("items_pt.ndjson", url=EE2_ITEMS_PT, raw=True)
+        if not (isinstance(en, dict) and isinstance(pt, dict) and isinstance(names, str)):
+            log.warning("Portuguese item data unavailable: can't read this Ctrl+C now")
+            return None
+        tr = PtTranslator(pt, en, names.splitlines())
+        if tr.ready:
+            self._pt = tr
+            return tr
+        return None
+
+    def _lookup(self, mod: Mod, local: bool = False) -> tuple[str, bool] | None:
+        """(stat id, inverted). Inverted: '10% reduced X' is listed as 'increased X' (negative).
+
+        ``local``: armour and weapons list their own defences/damage as separate
+        "(Local)" stats ("60% increased Evasion Rating" on a chest is local)."""
         # Buyers filter by explicit stats; fractured/desecrated/crafted rolls count there too.
         groups = ("explicit", mod.kind) if mod.kind != "explicit" else ("explicit",)
         key = norm_stat(mod.template)
         alt = key.replace(" reduced ", " increased ") if " reduced " in key else None
         for g in groups:
             table = self._stats.get(g, {})
-            if key in table:
-                return table[key], False
-            if alt and alt in table:
-                return table[alt], True
+            for k, inverted in ((key, False), (alt, True)):
+                if not k:
+                    continue
+                if local and f"{k} (local)" in table:
+                    return table[f"{k} (local)"], inverted
+                if k in table:
+                    return table[k], inverted
         return None
 
     async def close(self) -> None:
@@ -201,10 +232,11 @@ class TradeClient:
             # The trade site sums a stat over all its mods (two '% increased Armour'
             # lines are one stat): add the rolls up the same way.
             rolls: dict[str, float | None] = {}
+            local = CATEGORIES.get(item.item_class, "").startswith(("armour.", "weapon."))
             for mod in item.mods:
                 if mod.kind not in SEARCH_KINDS or IGNORED_RE.search(mod.text):
                     continue
-                found = self._lookup(mod)
+                found = self._lookup(mod, local)
                 if found is None:
                     log.debug("no trade stat for: %s", mod.text)
                     continue
@@ -307,26 +339,29 @@ class TradeClient:
             self._currency = build_currency_names(static)
         return bool(self._stats)
 
-    async def _data_file(self, name: str) -> object:
-        path = self._dir / f"trade_{name}.json"
+    async def _data_file(self, name: str, *, url: str = "", raw: bool = False) -> object:
+        """Static data, cached in data/poe2/ for a week. ``raw``: text, not JSON."""
+        filename = name if url else f"trade_{name}.json"
+        path = self._dir / filename
         try:
             if self._clock() - path.stat().st_mtime < DATA_MAX_AGE_S:
-                return json.loads(path.read_text(encoding="utf-8"))
+                text = path.read_text(encoding="utf-8")
+                return text if raw else json.loads(text)
         except (OSError, ValueError):
             pass
         session = self._get_session()
         try:
-            async with session.get(f"{SITE}/data/{name}") as resp:
+            async with session.get(url or f"{SITE}/data/{name}") as resp:
                 if resp.status != 200:
-                    log.info("trade data %s -> HTTP %s", name, resp.status)
+                    log.info("trade data %s -> HTTP %s", filename, resp.status)
                     return None
-                body = await resp.json(content_type=None)
+                body = await resp.text() if raw else await resp.json(content_type=None)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
-            log.info("trade data %s failed: %s", name, type(exc).__name__)
+            log.info("trade data %s failed: %s", filename, type(exc).__name__)
             return None
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+            path.write_text(body if raw else json.dumps(body, ensure_ascii=False), encoding="utf-8")
         except OSError:
             pass
         return body

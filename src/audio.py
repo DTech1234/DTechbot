@@ -51,19 +51,42 @@ def is_wake(text: str, extra_words: tuple[str, ...] = ()) -> bool:
     return False
 
 
-def load_voice_words(path: Path = VOICE_WORDS_PATH) -> str:
+def _same_game(a: str, b: str) -> bool:
+    a, b = normalize(a), normalize(b)
+    return bool(a and b) and (a in b or b in a)
+
+
+def load_voice_words(path: Path = VOICE_WORDS_PATH, game: str | None = None) -> str:
     """Whisper's initial prompt: names it should spell right.
+
+    The file has words for every game, then one ``[Game]`` section per game. A section
+    is used only while the stream's category is that game: every word in the prompt
+    can show up in a transcript where it wasn't said, so other games' names stay out.
+    With no category known, only the section titles (game names) are added.
 
     Written as a sentence, with the bot name at the end. A prompt that starts with
     "DTechBot, ..." made Whisper begin every transcript with "DTechBot", which
     would wake the bot by mistake.
     """
     words: list[str] = []
+
+    def add(w: str) -> None:
+        if w not in words and w.lower() != "dtechbot":
+            words.append(w)
+
+    section: str | None = None
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
             w = line.strip()
-            if w and not w.startswith("#") and w not in words and w.lower() != "dtechbot":
-                words.append(w)
+            if not w or w.startswith("#"):
+                continue
+            if w.startswith("[") and w.endswith("]"):
+                section = w[1:-1].strip()
+                if not game:
+                    add(section)
+                continue
+            if section is None or (game and _same_game(section, game)):
+                add(w)
     except OSError:
         pass
     # Whisper only uses the last ~224 tokens of the prompt; keep it short.
@@ -220,13 +243,23 @@ class VoiceListener:
         *,
         on_transcript: Callable[[str, bool], None] | None = None,
         muted: Callable[[], bool] | None = None,
+        game: Callable[[], str | None] | None = None,
     ) -> None:
         self._s = settings
         self._muted = muted  # True while the bot itself is talking: ignore the mic
         self._on_wake = on_wake
         self._on_transcript = on_transcript
         self._model: Any = None
-        self._prompt = load_voice_words()
+        self._game = game  # the stream's category: picks the game's words for Whisper
+        self._prompts: dict[str | None, str] = {}
+        self._prompt = self._prompt_for(None)
+
+    def _prompt_for(self, game: str | None) -> str:
+        if game not in self._prompts:
+            self._prompts[game] = load_voice_words(game=game)
+            if game:
+                log.info("voice words for %s loaded", game)
+        return self._prompts[game]
 
     def _load_model(self) -> Any:
         from faster_whisper import WhisperModel
@@ -290,6 +323,8 @@ class VoiceListener:
                     continue
                 for utt in segmenter.feed(data):
                     audio = resample(utt, rate)
+                    if self._game is not None:
+                        self._prompt = self._prompt_for(self._game())
                     try:
                         text = await asyncio.to_thread(self._transcribe, audio)
                     except Exception as exc:

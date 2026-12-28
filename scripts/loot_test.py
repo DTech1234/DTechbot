@@ -19,8 +19,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from src.clipboard import Clipboard, watch_items  # noqa: E402
 from src.config import load_settings  # noqa: E402
-from src.loot import LootAdvisor  # noqa: E402
-from src.poe2item import parse_item  # noqa: E402
+from src.loot import read_item, LootAdvisor  # noqa: E402
 from src.prices import PriceBook  # noqa: E402
 from src.trade import TradeClient  # noqa: E402
 
@@ -36,11 +35,13 @@ async def main(args: list[str]) -> None:
     advisor = LootAdvisor(prices, trade, s.loot_min_sell_exalted)
 
     async def check(text: str) -> None:
-        item = parse_item(text)
+        item = await read_item(text, trade)
         if item is None:
-            print("Isso não parece um item do PoE2 (copie com Ctrl+C sobre o item, cliente em inglês).")
+            print("Isso não parece um item do PoE2 (copie com Ctrl+C sobre o item no jogo).")
             return
         print(f"\n> {item.short()}  ({len(item.mods)} atributos)")
+        for m in item.mods:
+            print(f"    {m.kind:10} t{m.tier}  {m.text}")
         verdict = await advisor.check(item)
         print(f"  bot diz: {advisor.market_line(item, verdict)}")
         print(f"  [{verdict.action}] {verdict.text}")

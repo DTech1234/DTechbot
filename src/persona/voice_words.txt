@@ -1,20 +1,10 @@
 # Nomes que o reconhecimento de voz deve escrever certo (jogos, chefões, lugares, gírias).
-# Um por linha. Linhas com # são ignoradas. Deixe a lista curta (até ~40 nomes).
-Elden Ring
-Malenia
-Radahn
-Margit
-Godrick
-Tarnished
-Dark Souls
-Baldur's Gate
-Diablo
-Final Fantasy
-The Witcher
-Skyrim
-Anno 117: Pax Romana
-Bloodborne
-Sekiro
+# Um por linha. Linhas com # são ignoradas.
+#
+# As palavras antes do primeiro [Jogo] valem sempre. Cada [Jogo] só entra quando a
+# categoria da live é esse jogo: assim, jogando PoE2, o Whisper não "ouve" nomes do
+# Elden Ring (em 2026-12-27 "tá na escuta" virou "Tarnished, Scooter").
+# Cada palavra daqui pode aparecer onde não foi dita: deixe cada lista curta (até ~25).
 título
 chat
 live
@@ -23,5 +13,63 @@ loot
 boss
 farm
 build
+
+[Path of Exile 2]
+Path of Exile 2
+Ctrl C
+item
+mercado
+Exalted Orb
+Divine Orb
+Chaos Orb
+Regal Orb
+runa
+gema
+Uncut Gem
+Spirit
+minion
+ascendência
+passiva
+Waystone
+Atlas
+
+[Elden Ring]
+Elden Ring
+Malenia
+Radahn
+Margit
+Godrick
+Tarnished
+
+[Anno 117: Pax Romana]
+Anno 117: Pax Romana
+
+[Call of Duty]
 Call of Duty
 Warzone
+
+# Outros jogos do canal: os nomes ajudam quando a live ainda não tem categoria
+# ou para trocar de jogo por voz.
+[Dark Souls]
+Dark Souls
+
+[Baldur's Gate 3]
+Baldur's Gate
+
+[Diablo]
+Diablo
+
+[Final Fantasy]
+Final Fantasy
+
+[The Witcher]
+The Witcher
+
+[Skyrim]
+Skyrim
+
+[Bloodborne]
+Bloodborne
+
+[Sekiro]
+Sekiro

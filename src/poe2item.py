@@ -1,6 +1,7 @@
 """Parse the text Path of Exile 2 puts on the clipboard (Ctrl+C / Ctrl+Alt+C over an item).
 
-English client only. Pure functions, no I/O. The format (sections split by "--------"):
+English client; a Portuguese copy is first turned into English by src/poe2pt.py.
+Pure functions, no I/O. The format (sections split by "--------"):
 
     Item Class: Rings
     Rarity: Rare
@@ -90,8 +91,11 @@ class Item:
 
 
 def looks_like_item(text: str) -> bool:
-    """Cheap check before parsing: PoE2 item copies start with 'Item Class:' or 'Rarity:'."""
+    """Cheap check before parsing: PoE2 item copies start with 'Item Class:' or 'Rarity:'
+    (Portuguese client: 'Classe do Item:' / 'Raridade:')."""
     head = (text or "").lstrip()[:200]
+    if head.startswith(("Classe do Item:", "Raridade:")):
+        return "Raridade:" in head
     return (head.startswith("Item Class:") or head.startswith("Rarity:")) and "Rarity:" in head
 
 

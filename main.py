@@ -21,8 +21,7 @@ from src.search import TavilySearch
 from src.knowledge import KnowledgeBase, is_poe2
 from src.prices import PriceBook
 from src.clipboard import Clipboard, watch_items
-from src.loot import ItemChecks, LootAdvisor, asks_item_check, describe
-from src.poe2item import parse_item
+from src.loot import ItemChecks, LootAdvisor, asks_item_check, describe, read_item
 from src.trade import TradeClient
 from src.usage import UsageMeter
 from src.twitch_bot import TwitchChat
@@ -252,8 +251,9 @@ async def loot_loop(
     refreshing: set[asyncio.Task] = set()
 
     async def on_item(text: str) -> None:
-        item = parse_item(text)
+        item = await read_item(text, advisor.trade)
         if item is None:
+            log.info("could not read the copied item")
             return
         prices = advisor.prices
         if prices is not None and not prices.ready:
@@ -402,6 +402,7 @@ async def run() -> None:
             settings,
             lambda text: chat.incoming.put_nowait(voice_message(settings, text)),
             muted=muted,
+            game=lambda: brain.game,
         )
         tasks.append(asyncio.create_task(supervise("voice", voice.run)))
     else:
