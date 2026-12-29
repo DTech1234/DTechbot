@@ -47,6 +47,8 @@ class Mod:
     text: str  # as written, ranges and "(implicit)"-style tags removed
     kind: str = "explicit"  # explicit | implicit | rune | enchant | crafted | desecrated | fractured
     tier: int = 0  # only from advanced copies (Ctrl+Alt+C); 0 = unknown
+    side: str = field(default="", compare=False)  # "prefix" | "suffix", only from advanced copies
+    affix: int = field(default=0, compare=False)  # header it was under (a hybrid has 2 lines); 0 = unknown
 
     @property
     def template(self) -> str:
@@ -71,6 +73,9 @@ class Item:
     corrupted: bool = False
     unidentified: bool = False
     mods: list[Mod] = field(default_factory=list)
+    req_level: int = 0  # "Requires: Level 45"
+    spirit: int = 0  # "Spirit: 100" property (sceptres)
+    energy_shield: int = 0  # "Energy Shield: 289" property (armour)
 
     @property
     def explicit(self) -> list[Mod]:
@@ -153,6 +158,13 @@ def _read_properties(item: Item, sec: list[str]) -> bool:
             item.sockets = len(line.split(":", 1)[1].split())
         elif line.startswith("Stack Size:"):
             item.stack = max(1, _first_int(line))
+        elif line.startswith("Requires:"):
+            m = re.search(r"(?:Level|Nível)\s*(\d+)", line)
+            item.req_level = int(m.group(1)) if m else item.req_level
+        elif line.startswith("Spirit:"):
+            item.spirit = _first_int(line)
+        elif line.startswith("Energy Shield:"):
+            item.energy_shield = _first_int(line)
         elif _PROPERTY_RE.match(line) and not line.startswith("Grants Skill:"):
             pass  # Armour: 300, Requires: Level 45, Note: ~b/o ...
         else:
@@ -164,7 +176,7 @@ def _read_mods(sec: list[str], after_ilvl: bool, rarity: str) -> list[Mod]:
     if not after_ilvl or rarity in ("Currency", "Gem"):
         return []
     mods: list[Mod] = []
-    kind, tier = "", 0
+    kind, tier, side, affix = "", 0, "", 0
     for line in sec:
         header = _HEADER_RE.match(line)
         if header:
@@ -172,6 +184,8 @@ def _read_mods(sec: list[str], after_ilvl: bool, rarity: str) -> list[Mod]:
             t = _TIER_RE.search(label)
             tier = int(t.group(1)) if t else 0
             low = label.lower()
+            side = "prefix" if "prefix modifier" in low else "suffix" if "suffix modifier" in low else ""
+            affix += 1
             kind = next((k for k in MOD_KINDS if low.startswith(k)), "")
             if low.startswith("unique"):
                 kind = "explicit"
@@ -186,7 +200,7 @@ def _read_mods(sec: list[str], after_ilvl: bool, rarity: str) -> list[Mod]:
             line_kind = m.group(1)
             text = text[: m.start()].strip()
         if text:
-            mods.append(Mod(text, line_kind, tier))
+            mods.append(Mod(text, line_kind, tier, side, affix if kind or side else 0))
     return mods
 
 

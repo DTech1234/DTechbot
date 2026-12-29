@@ -213,9 +213,101 @@ def test_rate_gate_follows_site_rules() -> None:
     assert gate.wait_s() >= 30
 
 
+def test_rate_limit_survives_a_restart(tmp_path) -> None:
+    now = [1000.0]
+    first = TradeClient("L", data_dir=tmp_path, clock=lambda: now[0])
+    first._search_gate.block(1800)
+    first._save_limits()
+    now[0] += 600
+    again = TradeClient("L", data_dir=tmp_path, clock=lambda: now[0])
+    assert 1190 < again.wait_s() <= 1200
+    now[0] += 1300
+    assert TradeClient("L", data_dir=tmp_path, clock=lambda: now[0]).wait_s() == 0
+
+
+REAL_RULES = "5:10:60,15:60:300,30:300:1800,600:21600:3600"
+
+
+def test_six_hour_count_does_not_block_the_next_search() -> None:
+    # Real headers, 2026-12-29: 184 searches in 6 h were once read as 184 just now.
+    now = [0.0]
+    gate = RateGate(REAL_RULES, clock=lambda: now[0])
+    gate.record({"X-Rate-Limit-Ip": REAL_RULES})
+    gate.sync("1:10:0,2:60:0,2:300:0,184:21600:0")
+    assert gate.wait_s() == 0
+
+
+def test_rate_gate_believes_the_sites_count() -> None:
+    now = [0.0]
+    gate = RateGate(REAL_RULES, clock=lambda: now[0])
+    gate.record({})
+    gate.sync("1:10:0,1:60:0,29:300:0,40:21600:0")  # a browser used the other 28
+    assert 0 < gate.wait_s() <= 60  # one left: go slowly
+    gate.sync("1:10:0,1:60:0,30:300:0,41:21600:0")
+    assert gate.wait_s() > 290  # none left
+    now[0] = 301
+    assert gate.wait_s() == 0
+    gate.sync(None)
+
+
+async def test_skipped_loose_search_is_not_nothing_similar(tmp_path) -> None:
+    t = _client(tmp_path)
+    t._search_gate.block(300)
+
+    async def run(query, matched):
+        return TradeResult(0, [], matched)
+
+    t._run = run
+    assert await t.price(parse_item(ARMOUR)) is None
+
+
+async def test_same_item_is_searched_once(tmp_path) -> None:
+    t = _client(tmp_path)
+    calls = []
+
+    async def run(query, matched):
+        calls.append(query)
+        return TradeResult(40, _ex(12, 15, 18), matched)
+
+    t._run = run
+    ring = parse_item(RING_ADVANCED)
+    assert await t.price(ring) == await t.price(ring)
+    assert len(calls) == 1
+
+
+async def test_nothing_similar_is_not_called_a_failure(tmp_path) -> None:
+    ring = parse_item("Item Class: Rings\nRarity: Rare\nX\nRuby Ring\n--------\nItem Level: 75\n--------\n"
+                      "+20 to maximum Life")
+    advisor = LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(0, [], 4)), 5)
+    assert advisor.market_line(ring, await advisor.check(ring)).startswith("Não achei nenhum parecido")
+
+
+async def test_rate_limited_line_says_when_to_retry(tmp_path) -> None:
+    trade = FakeTrade(None)
+    trade.wait_s = lambda: 1500.0
+    advisor = LootAdvisor(_prices(tmp_path), trade, 5)
+    ring = parse_item(RING_ADVANCED)
+    line = advisor.market_line(ring, await advisor.check(ring))
+    assert "daqui a 25 min" in line and "sucata" not in line
+
+
 def test_estimate_uses_cheapest_few() -> None:
     assert estimate([4, 7, 30, 300, 300]) == (7, 4)
     assert estimate([]) is None
+    assert estimate([4, 300, 300], few=True) == (4, 4)  # 2-3 asking prices aren't a market
+
+
+def test_searches_instant_buyout_listings(tmp_path) -> None:
+    # "online" sees only in-person sellers: 2 of 399 listings, and 162 ex for a 1 ex item.
+    q, _ = _client(tmp_path)._query(parse_item(RING_ADVANCED), strict=True)
+    assert q["query"]["status"] == {"option": "securable"}
+
+
+async def test_few_listings_are_called_a_guess(tmp_path) -> None:
+    ring = parse_item(RING_ADVANCED)
+    advisor = LootAdvisor(_prices(tmp_path), FakeTrade(TradeResult(2, _ex(12, 180), 4)), 5)
+    line = advisor.market_line(ring, await advisor.check(ring))
+    assert line.startswith("Testa no mercado por 12 orbs do tipo Exalted.") and "chute" in line
 
 
 # ----- verdicts --------------------------------------------------------------------
@@ -390,6 +482,64 @@ async def test_watcher_only_passes_items() -> None:
     await asyncio.sleep(0.01)
     task.cancel()
     assert got == [RING_ADVANCED, MAGIC]  # not the password; the repeat copy skipped
+
+
+class FakeKeys:
+    def __init__(self, presses: list[str | None], in_game: bool = True) -> None:
+        self.presses = presses
+        self.game = in_game
+
+    def pressed(self) -> str | None:
+        return self.presses.pop(0) if self.presses else None
+
+    def in_game(self) -> bool:
+        return self.game
+
+
+async def _watch(clip, keys, monkeypatch) -> list[tuple[str, str]]:
+    monkeypatch.setattr("src.clipboard.NO_COPY_S", 0.02)
+    got: list[tuple[str, str]] = []
+
+    async def market(text: str) -> None:
+        got.append(("market", text))
+
+    async def build(text: str) -> None:
+        got.append(("build", text))
+
+    task = asyncio.create_task(watch_items(market, clip, 0.001, on_build_item=build, keys=keys))
+    await asyncio.sleep(0.3)
+    task.cancel()
+    return got
+
+
+async def test_shift_sends_the_copy_to_the_build_check(monkeypatch) -> None:
+    clip = FakeClipboard([RING_ADVANCED, RING_ADVANCED, MAGIC])
+    got = await _watch(clip, FakeKeys(["market", "build", "market"]), monkeypatch)
+    assert got == [("market", RING_ADVANCED), ("build", RING_ADVANCED), ("market", MAGIC)]
+
+
+async def test_shift_without_a_copy_uses_the_last_item(monkeypatch) -> None:
+    class Once(FakeClipboard):
+        def sequence(self) -> int:  # one copy, then nothing more
+            self.seq += 1
+            return min(self.seq, 2)
+
+    got = await _watch(Once([RING_ADVANCED]), FakeKeys(["market", "build"]), monkeypatch)
+    assert got == [("market", RING_ADVANCED), ("build", RING_ADVANCED)]
+    empty = FakeClipboard([])
+    assert await _watch(empty, FakeKeys(["build"]), monkeypatch) == [("build", "")]
+    outside = FakeKeys(["build"], in_game=False)  # e.g. the browser's own Shift+Ctrl+C
+    assert await _watch(empty, outside, monkeypatch) == []
+
+
+async def test_a_busy_clipboard_is_read_again(monkeypatch) -> None:
+    class Busy(FakeClipboard):
+        def sequence(self) -> int:
+            self.seq += 1
+            return min(self.seq, 2)
+
+    got = await _watch(Busy([None, None, MAGIC]), FakeKeys([]), monkeypatch)
+    assert got == [("market", MAGIC)]
 
 
 # ----- coach memory --------------------------------------------------------------------

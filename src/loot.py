@@ -21,7 +21,7 @@ import logging
 import re
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from src.poe2item import Item, parse_item
@@ -42,6 +42,8 @@ class Verdict:
     text: str  # short pt-BR line for chat/voice
     value_ex: float | None = None  # estimated value, in Exalted Orbs
     sure: bool = True  # False: no price found (a junk verdict by default, not a known low value)
+    wait_s: float = 0.0  # the trade site is limiting us for this long
+    few: bool = False  # the price comes from very few similar listings
 
 
 class LootAdvisor:
@@ -86,11 +88,17 @@ class LootAdvisor:
                 return "Testa no mercado com preço alto e vai baixando: não achei nenhum parecido à venda."
             amount, orb = self.orbs(v.value_ex)
             plural = "orb" if amount == "1" else "orbs"
-            return f"Testa no mercado por {amount} {plural} do tipo {orb}."
+            doubt = " Só achei uns poucos parecidos, então é chute." if v.few else ""
+            return f"Testa no mercado por {amount} {plural} do tipo {orb}.{doubt}"
         if v.action == "identify":
             return v.text
         if v.action == "keep" and item.name in BASE_CURRENCY:
             return "Não é pra vender: é moeda de troca, guarda."
+        if not v.sure and v.wait_s > 0:
+            when = f"{v.wait_s:.0f} s" if v.wait_s < 90 else f"{v.wait_s / 60:.0f} min"
+            return f"Sem preço agora: o site do trade limitou minhas buscas. Guarda e copia de novo daqui a {when}."
+        if v.action == "unknown" and v.sure and item.rarity in ("Rare", "Unique"):
+            return "Não achei nenhum parecido à venda. Se os atributos forem bons, anuncia alto; senão é sucata."
         if not v.sure or v.action == "unknown":
             return "Não consegui o preço agora: testa no mercado e vê se alguém chama."
         if v.action == "keep":
@@ -168,7 +176,8 @@ class LootAdvisor:
 
     def _from_trade(self, item: Item, result: TradeResult | None, label: str) -> Verdict:
         if result is None:
-            return self._junk(item, None, label, unknown=True)
+            wait = getattr(self.trade, "wait_s", lambda: 0.0)()
+            return replace(self._junk(item, None, label, unknown=True), wait_s=wait)
         if result.total == 0 or not result.listings:
             if item.rarity == "Magic":
                 return self._junk(item, None, label)
@@ -185,12 +194,12 @@ class LootAdvisor:
                 "anuncia alto e vê se alguém morde; senão desencanta. Ctrl+Alt+C me mostra os tiers.",
             )
         values = [v for v in (self.to_ex(x.amount, x.currency) for x in result.listings) if v is not None]
-        est = estimate(values)
+        est = estimate(values, few=result.few)
         if est is None:
             return self._junk(item, None, label, unknown=True)
         suggested, cheapest = est
         top = max(values[: min(len(values), 5)])
-        unsure = " Poucos parecidos, preço incerto." if result.total < 3 or result.relaxed else ""
+        unsure = " Poucos parecidos, preço incerto." if result.few or result.relaxed else ""
         if suggested >= self.min_sell_ex:
             span = (f"de {self.money(cheapest)} a {self.money(top)}"
                     if self.money(top) != self.money(cheapest) else f"por {self.money(cheapest)}")
@@ -199,6 +208,7 @@ class LootAdvisor:
                 f"Esse vale! Anuncia por uns {self.money(suggested)}. Parecidos à venda {span} "
                 f"({result.total} anúncios).{unsure}",
                 suggested,
+                few=result.few,
             )
         return self._junk(item, suggested, label)
 
@@ -223,13 +233,14 @@ class LootAdvisor:
         return Verdict("vendor", f"{head} Vende pro vendedor por gold ou deixa no chão.", value_ex, sure)
 
 
-def describe(item: Item, verdict: Verdict) -> str:
+def describe(item: Item, verdict: Verdict | None = None) -> str:
     """The checked item and its verdict, for the coach's follow-up answers."""
     lines = [item.short()]
     mods = [f"{m.text} ({m.kind}{f', tier {m.tier}' if m.tier else ''})" for m in item.mods[:12]]
     if mods:
         lines.append("Atributos: " + "; ".join(mods))
-    lines.append(f"Veredito do preço: {verdict.text}")
+    if verdict is not None:
+        lines.append(f"Veredito do preço: {verdict.text}")
     return "\n".join(lines)
 
 
@@ -263,11 +274,25 @@ class ItemChecks:
         self._clock = clock
         self._keep_s = keep_s
         self._last: tuple[float, str] | None = None  # (when, standard line)
+        self._item: tuple[float, Item] | None = None  # (when, the item), for "como crafto"
         self._done = asyncio.Event()
         self._done.set()
 
-    def started(self) -> None:
+    def started(self, item: Item | None = None) -> None:
+        if item is not None:
+            self._item = (self._clock(), item)
         self._done.clear()
+
+    def last_item(self) -> Item | None:
+        """The last item copied in the past few minutes, or None."""
+        if self._item is None or self._clock() - self._item[0] > self._keep_s:
+            return None
+        return self._item[1]
+
+    def answered(self, item: Item, line: str) -> None:
+        """A build check (Shift+Ctrl+C): done at once, a market check may still be running."""
+        self._item = (self._clock(), item)
+        self._last = (self._clock(), line)
 
     def finished(self, line: str | None) -> None:
         if line:

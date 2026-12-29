@@ -24,6 +24,12 @@ def default_reasoning_effort(base_url: str, model: str) -> str | None:
     return "none" if "2.5" in name else "minimal"
 
 
+# Prompts carrying looked-up data are answered at a lower temperature: at 0.9 the model
+# miscopied numbers (life 1918 -> "1980").
+DATA_BLOCKS = ("<dados_poe2>", "<web>")
+DATA_TEMPERATURE = 0.3
+
+
 class OpenAICompatProvider:
     def __init__(
         self,
@@ -62,12 +68,12 @@ class OpenAICompatProvider:
             content = user
         return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
-    async def _create(self, messages: list[dict]) -> Any:
+    async def _create(self, messages: list[dict], temperature: float) -> Any:
         kwargs: dict[str, Any] = dict(
             model=self._model,
             messages=messages,
             max_tokens=self._max_tokens,
-            temperature=self._temperature,
+            temperature=temperature,
         )
         if self._effort:
             kwargs["reasoning_effort"] = self._effort
@@ -77,15 +83,18 @@ class OpenAICompatProvider:
         self, system: str, user: str, image_jpeg: bytes | None = None
     ) -> str | None:
         messages = self._messages(system, user, image_jpeg)
+        temperature = self._temperature
+        if any(b in user for b in DATA_BLOCKS):
+            temperature = min(temperature, DATA_TEMPERATURE)
         try:
             try:
-                resp = await self._create(messages)
+                resp = await self._create(messages, temperature)
             except (openai.BadRequestError, openai.UnprocessableEntityError):
                 if not self._effort:
                     raise
                 log.warning("reasoning_effort=%r rejected; retrying without it", self._effort)
                 self._effort = None
-                resp = await self._create(messages)
+                resp = await self._create(messages, temperature)
             text = resp.choices[0].message.content
             if self.meter is not None:
                 self.meter.record_llm(*usage_of(resp), image=bool(image_jpeg))

@@ -34,6 +34,13 @@ LIST_PAGES = {  # page -> kind of its cards
     "Keystone": "keystone",
     "Notable": "notable",
     "Lineage_Supports": "lineage support gem",
+    # Crafting and endgame maps
+    "Stackable_Currency": "currency",
+    "Essence": "currency",
+    "Omen": "omen",
+    "Rune": "rune",
+    "Tablet": "tablet",
+    "Waystones": "map",
 }
 GEM_PAGES = {
     "Skill_Gems": "skill gem",

@@ -20,8 +20,12 @@ O bot fala **português (pt-BR)** e foi pensado para lives de RPG. Ele é simpá
 - **👀 Visão quando você pede.** Quando você pergunta algo como "que boss é esse?", ele tira um print pequeno do OBS (JPEG 640×360) e manda para a IA. Telas pretas, de carregamento ou que não mudaram são ignoradas.
 - **🔎 Ajudante de jogo.** Para dados exatos (drops, builds, localizações) ele pesquisa na internet com o Tavily e responde com base nos resultados, em vez de inventar.
 - **🧙 Coach de Path of Exile 2.** Quando a categoria da live é Path of Exile 2, ele responde como um jogador experiente, consultando uma base local com os dados do jogo (uniques, gemas de skill e suporte, passivas, keystones, ascendências) tirada do [poe2db.tw](https://poe2db.tw), e os preços atuais do [poe.ninja](https://poe.ninja). Sabe dizer quanto vale um item, o que vale a pena vender e quais suportes combinam com uma skill. Monte a base uma vez com `scripts\build_poe2_kb.py`.
-- **💰 Checagem de itens do PoE2.** Aperte Ctrl+C sobre um item no jogo (Ctrl+Alt+C mostra também os tiers) e pergunte "dtechbot, olha o item do Ctrl+C". A resposta segue sempre o mesmo padrão: **"Testa no mercado por X orbs do tipo Y"** (Exalted ou Divine) quando vale vender, ou **"É sucata"** e o que fazer com ele (desencantar no vendedor ou reciclar no Salvage Bench). Usa o poe.ninja para moedas, gemas e uniques, e a busca oficial do trade para itens raros. Funciona com o jogo em inglês ou em português (os atributos em português são traduzidos pelo trade oficial brasileiro). Ajustes em `LOOT_CHECK`, `LOOT_MIN_SELL_EXALTED`, `LOOT_REPLY` e `LOOT_ANNOUNCE`.
+- **💰 Checagem de itens do PoE2 (vender ou descartar).** Aperte Ctrl+C sobre um item no jogo (Ctrl+Alt+C mostra também os tiers) e pergunte "dtechbot, olha o item do Ctrl+C". A resposta segue sempre o mesmo padrão: **"Testa no mercado por X orbs do tipo Y"** (Exalted ou Divine) quando vale vender, ou **"É sucata"** e o que fazer com ele (desencantar no vendedor ou reciclar no Salvage Bench). Usa o poe.ninja para moedas, gemas e uniques, e a busca oficial do trade para itens raros. Funciona com o jogo em inglês ou em português (os atributos em português são traduzidos pelo trade oficial brasileiro). Ajustes em `LOOT_CHECK`, `LOOT_MIN_SELL_EXALTED`, `LOOT_REPLY` e `LOOT_ANNOUNCE`.
+- **🧩 Serve na sua build?** Com a sua build salva (código do PoB com itens), aperte **Shift+Ctrl+C** (ou Shift+Ctrl+Alt+C) sobre o item: o bot compara ele com o que você usa no mesmo slot: **"Vale equipar: +1 nível de minion, +40 Spirit (perde 40 vida)"**, **"Dá pra craftar"** (mágico ou raro com um afixo forte e espaço para mais) ou "Pra sua build não melhora". Em builds de minion pesa nível de minion e Spirit; em todas, vida e resistências. Só regras, sem IA.
+- **🎯 O que melhorar?** Com a sua build salva, diga **"dtechbot, o que eu melhoro na minha build?"**: resistências abaixo de 75%, Spirit parado e as peças mais fracas, com a essência pra começar o craft e o preço.
+- **🔨 Como craftar?** Depois do Ctrl+C ou Shift+Ctrl+C, diga **"dtechbot, como crafto"** e o bot passa a receita em passos, com os orbes, omens, essências e runas de verdade (efeitos do poe2db, preços do poe.ninja), focando no que falta na sua build (ex.: resistência a raio abaixo de 75% no PoB): "Vira raro com Greater Essence of Grounding…", "Greater Exalted Orb com Omen of Dextral Exaltation (só sufixo)…", "Artificer's Orb + Perfect Storm Rune". Use Ctrl+Alt+C para ele ver prefixos e sufixos. Só regras, sem IA.
 - **🌳 Builds do PoE2.** No Path of Building 2, importe o seu personagem e clique em *Export → Copy* ("Ctrl+C de build"): o bot reconhece o código e pergunta se é **a sua build** ou **a build alvo** (o código de um guia que você quer seguir). Depois, "dtechbot, quais passivas eu pego agora?" lista as próximas passivas do guia na ordem do caminho, já escolhendo a árvore certa para o seu nível quando o guia tem várias (Lv 30, Lv 60...). Ele também escreve arquivos `.build` na pasta do Build Planner do jogo: aperte **P**, escolha "DTechBot - Alvo" no menu e as passivas recomendadas aparecem destacadas na árvore, com os próximos passos marcados. Cada build sua salva vira "DTechBot - Minha build <data>", e voltar para ela é só escolher no mesmo menu. Usa a árvore oficial publicada pela GGG; sem chamada de IA.
+- **🔦 Filtro de loot da sua build.** Com a sua build salva (importada no PoB **com itens e gemas**), o bot escreve `DTechBot.filter` na pasta do jogo: o seu filtro de sempre (ex.: NeverSink do FilterBlade) com, no topo, regras para os upgrades do **seu** equipamento: mais Spirit (armadura, amuleto, cetro) e mais nível de minion (elmo, amuleto, cetro), só nos tiers que superam o que você usa. Item mágico com o afixo certo ganha estrela roxa e som; raro e branco com item level para rolar o melhor tier ganham borda roxa, para você craftar. O arquivo é refeito quando a build muda ou o seu filtro online atualiza. Desligue com `LOOT_FILTER=false`.
 - **🛠️ Assistente da live (só o streamer, por voz ou chat):**
   - mudar o título da live ou a categoria do jogo
   - fixar ou desfixar uma mensagem ("fixa que fui almoçar")
@@ -231,7 +235,7 @@ No OBS, se o **Áudio da Área de Trabalho** já é capturado, a voz já vai par
 
 1. Baixe os dados do jogo uma vez (~35 min): `.venv\Scripts\python.exe scripts\build_poe2_kb.py`.
 2. Coloque um contato seu (e-mail ou Discord) em `POE_NINJA_CONTACT=`: o poe.ninja pede isso para usar a API de preços.
-3. Com a categoria da live em Path of Exile 2, o bot vira coach. Aperte **Ctrl+C** sobre um item no jogo (em inglês ou português) e diga "dtechbot, olha o item do Ctrl+C" (troque pelo nome do seu bot). Ele responde "Testa no mercado por X orbs do tipo Y" ou "É sucata". Com `LOOT_ANNOUNCE=true` ele fala sozinho logo depois do Ctrl+C. Teste sem a Twitch com `.venv\Scripts\python.exe scripts\loot_test.py`.
+3. Com a categoria da live em Path of Exile 2, o bot vira coach. Aperte **Ctrl+C** sobre um item no jogo (em inglês ou português) e diga "dtechbot, olha o item do Ctrl+C" (troque pelo nome do seu bot). Ele responde "Testa no mercado por X orbs do tipo Y" ou "É sucata". Com `LOOT_ANNOUNCE=true` ele fala sozinho logo depois do Ctrl+C. **Shift+Ctrl+C** responde outra coisa: se o item serve na sua build (passo 15). Se o Shift não copiar nada no seu jogo, dê Ctrl+C antes: o bot usa o último item copiado. Teste sem a Twitch com `.venv\Scripts\python.exe scripts\loot_test.py`.
 
 ### Passo 15 (opcional). Seguir uma build no PoE2
 
@@ -242,6 +246,10 @@ No OBS, se o **Áudio da Área de Trabalho** já é capturado, a voz já vai par
 5. Para voltar a uma build antiga, escolha **DTechBot - Minha build <data>** no mesmo menu. "dtechbot, volta pra build anterior" lista as que estão salvas.
 
 Repita o passo 2 sempre que subir de nível ou mudar a árvore, para o bot saber onde você está.
+
+**Filtro de loot da sua build:** importe o personagem no PoB com itens e gemas (passo 1). No passo 2 o bot também grava `DTechBot.filter` na pasta do jogo. No jogo, vá em **Opções → Jogo → Filtro de itens** e escolha **DTechBot** (só na primeira vez; se já estiver nele, recarregue). "dtechbot, atualiza o filtro" refaz o arquivo na hora. O seu filtro original continua intacto: para voltar, é só escolher ele de novo.
+
+**Equipamento no trade:** "dtechbot, procura equipamento" monta uma busca no trade oficial por slot (cetro, amuleto, elmo, armadura, luvas, botas, anel, cinto), só com itens que você já pode usar no seu nível, do mais barato pro mais caro, e abre uma página com os links no seu navegador. Numa build de minion, ele procura nível de minion e Spirit (minions mais fortes e mais minions) e, em todos os slots de defesa, vida e resistências (para não morrer em segundos). Os links não vão pro chat.
 
 ### Personalizar o seu bot
 
@@ -300,7 +308,8 @@ Todas as configurações ficam no `.env`. Algumas úteis:
 | `POE_NINJA_CONTACT` | vazio | Contato (e-mail ou Discord) que o poe.ninja pede para usar a API de preços |
 | `LOOT_CHECK` | `true` | Checagem de itens do PoE2 com Ctrl+C |
 | `LOOT_MIN_SELL_EXALTED` | `5` | Abaixo deste valor (em Exalted Orbs) o bot manda desencantar ou reciclar |
-| `LOOT_ANNOUNCE` | `false` | `false` = só dá o veredito quando você pergunta ("olha o item do Ctrl+C"); `true` = responde logo depois do Ctrl+C, com o nome do item (ex.: `📦 Olho do Horror → Testa no mercado por 1 orb do tipo Divine.`). Com `LOOT_REPLY=chat` sai só escrito no chat |
+| `LOOT_ANNOUNCE` | `false` | `false` = só dá o veredito quando você pergunta ("olha o item do Ctrl+C"); `true` = responde logo depois do Ctrl+C, com o nome do item (ex.: `📦 Olho do Horror → Testa no mercado por 1 orb do tipo Divine.`). Com `LOOT_REPLY=chat` sai só escrito no chat. Shift+Ctrl+C (build) responde sempre |
+| `LOOT_FILTER` | `true` | Com a sua build salva (código do PoB com itens), grava `DTechBot.filter` na pasta do PoE2 = o seu filtro + upgrades de Spirit e nível de minion do seu equipamento. `false` = nunca grava |
 | `LOOT_REPLY` | vazio | Onde sai o veredito: `chat`, `voice` ou `both` (vazio = igual ao `BOT_REPLY_MODE`) |
 
 A personalidade do bot (prompt, guia de estilo, piadas, listas de bloqueio e vocabulário de voz) fica em [src/persona/](src/persona/).
@@ -341,6 +350,10 @@ src/
   pob.py             lê o código de build do Path of Building 2
   passive_tree.py    árvore oficial de passivas (caminho até as passivas do guia)
   builds.py          sua build, a build alvo, comandos e arquivos .build do jogo
+  lootfilter.py      DTechBot.filter: upgrades do seu equipamento em cima do seu filtro
+  gearsearch.py      buscas no trade por slot, para a sua build e o seu nível
+  upgrade.py         o item do Ctrl+C é melhor que o seu? (regras)
+  craft.py           receita de craft do item do Ctrl+C para a sua build
   trade.py           busca de itens parecidos no trade oficial
   loot.py            veredito: vender (onde e por quanto), desencantar ou reciclar
   safety.py          limpeza da entrada e filtro da saída

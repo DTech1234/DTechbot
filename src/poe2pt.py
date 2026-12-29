@@ -26,6 +26,8 @@ LABELS = (
     ("Encaixes: ", "Sockets: "),
     ("Tamanho da Pilha: ", "Stack Size: "),
     ("Requer: ", "Requires: "),
+    ("Escudo de Energia: ", "Energy Shield: "),
+    ("Espírito: ", "Spirit: "),
     ("Nota: ", "Note: "),
     ("Concede Habilidade: ", "Grants Skill: "),
 )

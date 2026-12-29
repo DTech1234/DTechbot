@@ -27,7 +27,7 @@ from twitchio.exceptions import InvalidTokenException, MessageRejectedError
 from .config import Settings
 from .local_https import make_ssl_context
 from .models import ChatMessage
-from .rate_guard import SendRateGuard, truncate_text
+from .rate_guard import TWITCH_MAX_CHARS, SendRateGuard, truncate_text
 
 __all__ = ["TwitchChat", "SendRateGuard", "detect_mention", "build_chat_message"]
 
@@ -42,6 +42,7 @@ OWNER_EXTRA_SCOPES = ("channel:manage:broadcast",)  # change title/game; owner t
 DEFAULT_TOKEN_DB = Path(__file__).resolve().parent.parent / "tokens.db"
 INCOMING_MAXSIZE = 500
 SEND_TIMEOUT_S = 15.0
+PRIORITY_WAIT_S = 5.0  # a priority line waits this long for its turn instead of being dropped
 SUPERVISOR_PERIOD_S = 30.0
 INSTRUCTIONS_REMINDER_S = 600.0
 SOCKET_DOWN_GRACE_S = 150.0  # TwitchIO's own reconnect backs off up to ~90 s; never race it
@@ -580,12 +581,16 @@ class TwitchChat:
         if client is None or not getattr(getattr(client, "_http", None), "_app_token", None):
             log.warning("send() called before the Twitch client is ready; message dropped.")
             return None
-        text = truncate_text(text, max(s.max_chars, s.help_max_chars))
+        text = truncate_text(text, TWITCH_MAX_CHARS)  # the brain already applied its own limits
         if not text:
             return None
 
         async with self._send_lock:
             decision = self._guard.try_acquire(text, priority)
+            if priority and decision.reason == "interval" and decision.retry_after_s <= PRIORITY_WAIT_S:
+                # Second line of the same answer: hold it (the lock keeps the order).
+                await asyncio.sleep(decision.retry_after_s + 0.05)
+                decision = self._guard.try_acquire(text, priority)
             if not decision.allowed:
                 log.info("Send blocked by rate guard (%s, retry in %.1fs).", decision.reason, decision.retry_after_s)
                 return None

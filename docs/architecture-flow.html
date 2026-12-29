@@ -238,7 +238,7 @@ const S=[
 ['safety>guard','Envio prioritário para o streamer'],
 ['guard>helix','Falado na live, pois a resposta está no modo voz']]},
 {n:'Checar item (Ctrl+C)',st:[
-['clip>parse','Ctrl+C sobre um anel raro no jogo; outro texto copiado é ignorado'],
+['clip>parse','Ctrl+C sobre um anel raro no jogo (vender ou descartar; com Shift, serve na build?); outro texto copiado é ignorado'],
 ['parse>loot','Mods, tiers, qualidade e sockets lidos do texto copiado'],
 ['loot>trade','Busca anéis com os mesmos atributos, a 85% de cada valor'],
 ['kb>loot','Os preços em exalted e divine vêm do poe.ninja'],
@@ -247,11 +247,11 @@ const S=[
 ['clip>pob','Ctrl+C no código da build no Path of Building 2: o bot vê que não é um item'],
 ['pob>tree','Classe, nível, passivas e gemas lidas; “dtechbot, essa é a minha build” ou “essa é a build alvo”'],
 ['tree>planner','Grava “DTechBot - Alvo” e “DTechBot - Minha build” na pasta do planejador; voltar a uma build é escolher no menu da árvore (P)'],
-['tree>loot','“quais passivas eu pego agora?” → um caminho a partir do que já foi pego, sem chamada ao LLM'],
+['tree>loot','Shift+Ctrl+C sobre um item compara ele com o que você usa; “quais passivas eu pego agora?” → um caminho a partir do que já foi pego, sem chamada ao LLM'],
 ['loot>helix','“Faltam 12 passivas da build alvo. Próximas: Notable …” sai pelo mesmo caminho do veredito'],
 ['tree>kb','O coach também recebe as duas builds e o plano da árvore'],
 ['kb>brain','Perguntas livres sobre a build usam esses dados']]}];
-const BARS=[['twitch_bot.py',764],['brain.py',635],['main.py',458],['trade.py',412],['tts.py',392],['builds.py',388],['audio.py',374],['knowledge.py',320],['assistant.py',312],['prices.py',301],['loot.py',284],['poe2pt.py',246],['config.py',243],['safety.py',209],['poe2item.py',200],['llm/ (3 arquivos)',186],['poe2db.py',180],['vision.py',175],['passive_tree.py',158],['pob.py',149],['rate_guard.py',125],['clipboard.py',123],['local_https.py',91],['usage.py',90],['search.py',80],['credits.py',65],['budget.py',57]];
+const BARS=[['twitch_bot.py',764],['brain.py',635],['main.py',473],['builds.py',422],['trade.py',412],['tts.py',392],['audio.py',374],['lootfilter.py',327],['knowledge.py',320],['assistant.py',312],['prices.py',301],['loot.py',284],['poe2pt.py',246],['config.py',245],['safety.py',209],['poe2item.py',200],['llm/ (3 arquivos)',186],['poe2db.py',180],['pob.py',178],['vision.py',175],['passive_tree.py',175],['rate_guard.py',125],['clipboard.py',123],['local_https.py',91],['usage.py',90],['search.py',80],['credits.py',65],['budget.py',57]];
 const STACK=[
 ['Chat da Twitch','twitchio 3.3 · entrada por EventSub, saída por Helix Send Chat Message','Caminho recomendado pela Twitch; o token do app dá o selo Chat Bot'],
 ['Visão','OBS WebSocket GetSourceScreenshot','Só o que os espectadores já veem; o OBS reduz e comprime'],
@@ -262,6 +262,8 @@ const STACK=[
 ['Dados do PoE2','Cópia local do poe2db.tw + preços do poe.ninja','O Maxroll proíbe scraping e RAG; poe2db é CC BY-NC-SA'],
 ['Checar item','Área de transferência + busca oficial do trade','Uma busca por Ctrl+C, seguindo os limites que o site informa'],
 ['Builds do PoE2','Código do Path of Building 2 + árvore oficial da GGG + arquivo .build','O jogo destaca as passivas recomendadas na própria árvore (P)'],
+['Filtro de loot','DTechBot.filter = seu filtro (ex.: NeverSink) + upgrades de Spirit e minion do seu equipamento','Mágico com o afixo certo brilha; raro com item level bom ganha borda'],
+['Equipamento no trade','Uma busca oficial por slot, até o nível do personagem','Abre uma página com os links no navegador; nada de link no chat'],
 ['Segurança','Entrada citada, filtro de saída, lista de bloqueio, controle de envio','O chat não é confiável; a Twitch silencia bots que fazem spam']];
 
 const ns='http://www.w3.org/2000/svg',$=id=>document.getElementById(id);

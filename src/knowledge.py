@@ -174,8 +174,24 @@ def _with_classes(entries: list[Entry]) -> list[Entry]:
     return entries + extra
 
 
+def _pt_names(folder: Path) -> dict[str, str]:
+    """Portuguese game client names -> English (Exiled Exchange 2's list, cached by trade.py)."""
+    out: dict[str, str] = {}
+    try:
+        with (folder / "items_pt.ndjson").open(encoding="utf-8") as f:
+            for line in f:
+                d = json.loads(line)
+                if isinstance(d.get("name"), str) and isinstance(d.get("refName"), str):
+                    out.setdefault(d["name"], d["refName"])
+    except (OSError, ValueError):
+        pass  # not downloaded yet: English names only
+    return out
+
+
 class KnowledgeBase:
-    def __init__(self, entries: list[Entry], meta: dict | None = None) -> None:
+    def __init__(
+        self, entries: list[Entry], meta: dict | None = None, aliases: dict[str, str] | None = None
+    ) -> None:
         entries = _with_classes(entries)
         self.entries = entries
         self.meta = meta or {}
@@ -184,6 +200,7 @@ class KnowledgeBase:
             self._by_name.setdefault(e.name, []).append(i)
         self.names = NameIndex(
             list(self._by_name),
+            aliases={pt: en for pt, en in (aliases or {}).items() if en in self._by_name},
             short_ok={e.name for e in entries if e.kind in ("ascendancy", "class")},
         )
         # BM25 index; names count three times so "Raise Zombie" ranks its own gem first.
@@ -217,7 +234,7 @@ class KnowledgeBase:
         except (OSError, ValueError, KeyError) as exc:
             log.warning("PoE2 knowledge base unreadable (%s): rebuild it", type(exc).__name__)
             return None
-        return cls(entries, meta) if entries else None
+        return cls(entries, meta, _pt_names(folder)) if entries else None
 
     @property
     def label(self) -> str:

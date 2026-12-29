@@ -96,6 +96,7 @@ class Settings:
     loot_min_sell_exalted: float = 5.0  # below this an item isn't worth listing
     loot_reply: str = ""  # chat | voice | both; empty = same as reply_mode
     loot_announce: bool = False  # true: say the verdict right after Ctrl+C; false: only when asked
+    loot_filter: bool = True
     poe_trade_contact: str = ""  # optional contact in the trade-site User-Agent
 
     # Voice (Phase 3)
@@ -205,6 +206,7 @@ def load_settings() -> Settings:
         loot_min_sell_exalted=_float("LOOT_MIN_SELL_EXALTED", 5.0, 0.0, 100_000.0),
         loot_reply=_choice("LOOT_REPLY", "", ("", "chat", "voice", "both")),
         loot_announce=_bool("LOOT_ANNOUNCE", False),
+        loot_filter=_bool("LOOT_FILTER", True),
         poe_trade_contact=_get("POE_TRADE_CONTACT", ""),
         vision_enabled=_bool("VISION_ENABLED", True),
         vision_auto=_bool("VISION_AUTO", True),

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import main  # noqa: E402
 from src.brain import Brain  # noqa: E402
 from src.budget import CallBudget  # noqa: E402
+from src.builds import BuildBook  # noqa: E402
 from src.config import load_settings  # noqa: E402
 from src.knowledge import KnowledgeBase  # noqa: E402
 from src.models import ChatMessage  # noqa: E402
@@ -50,6 +51,9 @@ async def run(questions: list[str], web: bool) -> None:
         searcher=searcher, knowledge=kb, prices=prices, per_user_cooldown_s=0,
     )
     brain.game = "Path of Exile 2"
+    builds = BuildBook(prices=prices)  # the saved "minha build", as in the live bot
+    await builds.load()
+    brain.build_context = builds.context
     for q in questions:
         print(f"\n> {q}")
         msg = ChatMessage(

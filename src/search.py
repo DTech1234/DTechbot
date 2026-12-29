@@ -14,7 +14,7 @@ import aiohttp
 log = logging.getLogger(__name__)
 
 TAVILY_URL = "https://api.tavily.com/search"
-MAX_RESULT_CHARS = 1_500
+MAX_RESULT_CHARS = 2_800
 EXCLUDED_DOMAINS = ("maxroll.gg",)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -39,7 +39,7 @@ def format_results(data: dict) -> str | None:
         if not isinstance(item, dict):
             continue
         title = _clean(str(item.get("title") or ""), 100)
-        content = _clean(str(item.get("content") or ""), 350)
+        content = _clean(str(item.get("content") or ""), 800)
         if content:
             parts.append(f"- {title}: {content}" if title else f"- {content}")
     text = "\n".join(parts)[:MAX_RESULT_CHARS]

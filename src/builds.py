@@ -24,11 +24,13 @@ import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 import aiohttp
 
 from src.knowledge import DEFAULT_DIR
+from src import advisor, craft, gearsearch, upgrade
+from src.lootfilter import LootFilter, filter_intent
 from src.passive_tree import TREE_URL, PassiveTree, passive_points
 from src.pob import PobBuild, read_code
 
@@ -64,8 +66,12 @@ _BACK_RE = re.compile(r"\b(?:volta|voltar|antiga|anterior|salvas|salvei)\b")
 
 
 def build_intent(text: str) -> str | None:
-    """'target' | 'mine' | 'next' | 'back' | None, from what the streamer said."""
+    """'target' | 'mine' | 'next' | 'back' | 'filter' | None, from what the streamer said."""
     t = _norm(text)
+    if filter_intent(t):
+        return "filter"
+    if gearsearch.gear_intent(t):
+        return "gear"
     if "build" in t or "arvore" in t or "personagem" in t:
         if _TARGET_RE.search(t) and not _NEXT_RE.search(t):
             return "target"
@@ -75,6 +81,8 @@ def build_intent(text: str) -> str | None:
             return "mine"
     if _PASSIVE_RE.search(t) and _NEXT_RE.search(t):
         return "next"
+    if advisor.plan_intent(t):
+        return "plan"
     return None
 
 
@@ -87,6 +95,9 @@ class BuildBook:
         tree_path: Path = TREE_PATH,
         clock: Callable[[], float] = time.time,
         user_agent: str = "DTechBot/0.1 (personal PoE2 build helper)",
+        loot_filter: LootFilter | None = None,
+        trade: object | None = None,
+        prices: object | None = None,
     ) -> None:
         self._dir = data_dir
         self._planner = planner_dir if planner_dir is not None else default_planner_dir()
@@ -98,6 +109,11 @@ class BuildBook:
         self.target: PobBuild | None = None
         self._pending: tuple[float, str, PobBuild] | None = None
         self._lock = asyncio.Lock()
+        self.loot_filter = loot_filter
+        self.trade = trade  # TradeClient, for "procura equipamento"
+        self.prices = prices  # PriceBook, for the cost of each crafting step
+        self.notify: Callable[[str], Awaitable[object]] | None = None  # sends a late answer
+        self._gear_task: asyncio.Task | None = None
 
     # ----- startup -------------------------------------------------------------------
     async def load(self) -> None:
@@ -170,10 +186,12 @@ class BuildBook:
         return code, build
 
     # ----- commands --------------------------------------------------------------------
-    async def command(self, text: str) -> str | None:
-        """Answer a build request from the streamer, or None if it isn't one."""
+    async def command(self, text: str, *, poe2: bool = True) -> str | None:
+        """Answer a build request from the streamer, or None if it isn't one.
+
+        ``poe2``: the stream is on PoE2 now; "tô morrendo muito" means nothing in another game."""
         intent = build_intent(text)
-        if intent is None:
+        if intent is None or (intent == "plan" and not poe2):
             return None
         try:
             if intent == "target":
@@ -182,6 +200,12 @@ class BuildBook:
                 return await self._set("current")
             if intent == "back":
                 return self._saved_list()
+            if intent == "filter":
+                return self.update_filter() or "Não achei a pasta do Path of Exile 2 pra gravar o filtro."
+            if intent == "plan":
+                return self.improve()
+            if intent == "gear":
+                return self.start_gear_search()
             return await self.next_passives()
         except Exception:  # never let a build command take the chat loop down
             log.exception("build command failed")
@@ -204,6 +228,9 @@ class BuildBook:
             msg = f"Salvei sua build: {build.short()}."
             if tree is not None:
                 msg += f' No jogo ela aparece como "{PREFIX}Minha build {stamp}" no menu da árvore (P).'
+            if self.loot_filter is not None:
+                msg += "\n" + (self.update_filter() or "")
+            msg += "\n" + self.improve()
         else:
             msg = f"Build alvo: {build.short()}."
         if self.target is not None and tree is not None:
@@ -213,6 +240,108 @@ class BuildBook:
             else:
                 msg += " Agora copia a SUA build no PoB e fala \"essa é a minha build\"."
         return msg
+
+    def improve(self) -> str:
+        """'o que eu melhoro na build?': the next upgrades, most urgent first."""
+        if self.current is None:
+            return "Primeiro me passa a sua build: copia ela no PoB e fala \"essa é a minha build\"."
+        return advisor.plan_text(self.current, self.prices)
+
+    def update_filter(self) -> str | None:
+        """Rewrite DTechBot.filter from the current build's gear."""
+        if self.loot_filter is None:
+            return None
+        if self.current is None:
+            return "Pra montar o filtro eu preciso da sua build: copia ela no PoB e fala \"essa é a minha build\"."
+        text = self.loot_filter.write(self.current)
+        if text and not self.current.gear:
+            text += "\nPra ficar sob medida, importa o personagem no PoB com itens e fala \"essa é a minha build\" de novo."
+        return text
+
+    def refresh_filter(self) -> None:
+        """Rewrite the filter when the streamer's base filter changed (e.g. NeverSink update)."""
+        lf = self.loot_filter
+        if lf is None or self.current is None:
+            return
+        if not lf.path.exists() or lf.base_changed():
+            lf.write(self.current)
+
+    def judge(self, item) -> str | None:
+        """Is a copied item good for the streamer's build? (rules, no LLM)"""
+        if self.current is None:
+            return None
+        try:
+            line = upgrade.judge(item, self.current)
+            strong = bool(line) and "craft" in line
+            if strong or (craft.worth_crafting(item, self.current)
+                          and advisor.could_beat(item, self.current)):
+                step = craft.first_step(item, self.current, self.prices)
+                if line in (None, upgrade.NO_GAIN):  # as it is no, crafted maybe
+                    line = "Do jeito que está não serve, mas dá pra craftar e passar o que você usa."
+                    if item.rarity == "Normal":
+                        line = "Base boa pra craftar e passar o que você usa."
+                line = " ".join(x for x in (line, step and f"Começa: {step}", craft.HINT) if x)
+            return line
+        except Exception:  # never let this break an item check
+            log.exception("build check of the item failed")
+            return None
+
+    def item_line(self, item) -> str:
+        """Shift+Ctrl+C over an item: judge(), but there is always something to say."""
+        if self.current is None:
+            return "Ainda não sei a sua build: copia ela no PoB e fala \"essa é a minha build\"."
+        line = self.judge(item)
+        if line:
+            return line
+        if not upgrade.worn_slots(item):
+            return "Não é equipamento, então não dá pra comparar com a sua build."
+        return upgrade.NO_GAIN
+
+    def craft(self, item) -> str:
+        """'dtechbot, como crafto esse item?': numbered steps (rules, no LLM)."""
+        if item is None and self.current is not None:
+            return self.improve() + "\nPra receita de um item, copia ele no jogo (Ctrl+Alt+C) e pergunta de novo."
+        if item is None:
+            return "Copia o item no jogo com Ctrl+C (Ctrl+Alt+C é melhor) e me pergunta de novo."
+        if self.current is None:
+            return "Primeiro me passa a sua build: copia ela no PoB e fala \"essa é a minha build\"."
+        try:
+            steps = craft.recipe(item, self.current, self.prices)
+        except Exception:
+            log.exception("craft recipe failed")
+            return "Não consegui montar a receita desse item agora."
+        return "\n".join(steps) if steps else "Esse item não é equipamento que eu saiba craftar."
+
+    def start_gear_search(self) -> str:
+        if self.trade is None:
+            return "As buscas no trade estão desligadas (LOOT_CHECK=false)."
+        if self.current is None:
+            return "Primeiro me passa a sua build: copia ela no PoB e fala \"essa é a minha build\"."
+        if self._gear_task is not None and not self._gear_task.done():
+            return "Já tô montando as buscas, só um instante."
+        self._gear_task = asyncio.create_task(self._gear_search(self.current))
+        return f"Montando as buscas no trade pro seu nível {self.current.level}; já abro no seu navegador."
+
+    async def _gear_search(self, build: PobBuild) -> None:
+        try:
+            found = await gearsearch.run(self.trade, build)
+            league = getattr(self.trade, "league", "") or "Standard"
+            ok = [f for f in found if f.url]
+            path = self._dir / "equipamento.html"
+            saved = await asyncio.to_thread(
+                gearsearch.save_and_open, gearsearch.page(found, build, league), path
+            )
+            if not ok or not saved:
+                msg = "O trade não respondeu agora. Tenta de novo daqui a um minuto."
+            else:
+                names = ", ".join(f.slot.label.lower() for f in ok)
+                msg = f"Abri no seu navegador {len(ok)} buscas pro nível {build.level}: {names}."
+            log.info("gear search: %s", msg)
+        except Exception:
+            log.exception("gear search failed")
+            msg = "Deu ruim montando as buscas no trade. Tenta de novo daqui a pouco."
+        if self.notify is not None:
+            await self.notify(msg)
 
     async def next_passives(self) -> str:
         if self.target is None:
@@ -263,6 +392,9 @@ class BuildBook:
                 for g in b.skills[:6]
             ).replace(" + ;", ";")
             lines.append(f"{label}: {b.short()}. Gemas: {skills or '?'}")
+        if self.current is not None and self.current.stats:
+            lines.append(f"Personagem do streamer (PoB): {advisor.sheet(self.current)}")
+            lines.append("O que melhorar primeiro: " + " ".join(advisor.plan(self.current, self.prices)))
         if self.tree is not None and self.current is not None and self.target is not None:
             lines.append("Plano da árvore: " + self._next_text(self.tree))
         return "\n".join(lines)

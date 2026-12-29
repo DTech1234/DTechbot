@@ -49,6 +49,9 @@ class PobBuild:
     specs: list[TreeSpec] = field(default_factory=list)
     active: int = 0  # index into specs
     skills: list[SkillGroup] = field(default_factory=list)
+    gear: dict[str, str] = field(default_factory=dict)  # slot ("Amulet", "Weapon 1"...) -> PoB item text
+    minions: bool = False  # some skill (gem, passive or item) summons minions
+    stats: dict[str, float] = field(default_factory=dict)  # PoB's <PlayerStat>: Life, LightningResist...
 
     @property
     def tree(self) -> TreeSpec | None:
@@ -117,6 +120,11 @@ def parse_build(xml: str) -> PobBuild | None:
         out.ascendancy = b.get("ascendClassName", "")
         if out.ascendancy == "None":
             out.ascendancy = ""
+        for st in b.findall("PlayerStat"):
+            try:
+                out.stats[st.get("stat", "")] = float(st.get("value", ""))
+            except ValueError:
+                pass
     tree = root.find("Tree")
     if tree is not None:
         for spec in tree.findall("Spec"):
@@ -135,8 +143,12 @@ def parse_build(xml: str) -> PobBuild | None:
     skills = root.find("Skills")
     if skills is not None:
         for skill in skills.iter("Skill"):
+            if skill.get("enabled", "true") == "false":
+                continue
+            if any(g.get("skillMinion") for g in skill.findall("Gem")):
+                out.minions = True
             # Skills granted by a passive or an item ("Tree:17754") aren't gems to socket.
-            if skill.get("enabled", "true") == "false" or ":" in skill.get("source", ""):
+            if ":" in skill.get("source", ""):
                 continue
             gems = []
             for gem in skill.findall("Gem"):
@@ -147,7 +159,24 @@ def parse_build(xml: str) -> PobBuild | None:
                 gems.append((name, gem_id, "Support" in gem_id or "Support" in gem.get("skillId", "")))
             if gems:
                 out.skills.append(SkillGroup(skill.get("label", ""), gems))
+    out.gear = _gear(root.find("Items"))
     return out
+
+
+def _gear(items: ET.Element | None) -> dict[str, str]:
+    """Equipped item texts of the active item set, by slot name."""
+    if items is None:
+        return {}
+    texts = {i.get("id", ""): (i.text or "") for i in items.findall("Item")}
+    sets = items.findall("ItemSet")
+    active = next((s for s in sets if s.get("id") == items.get("activeItemSet", "1")), None)
+    holder = active if active is not None else (sets[0] if sets else items)
+    gear: dict[str, str] = {}
+    for slot in holder.findall("Slot"):
+        text = texts.get(slot.get("itemId", "0"), "").strip()
+        if text and slot.get("name"):
+            gear[slot.get("name", "")] = text
+    return gear
 
 
 def read_code(text: str) -> PobBuild | None:

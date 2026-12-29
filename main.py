@@ -21,8 +21,10 @@ from src.search import TavilySearch
 from src.knowledge import KnowledgeBase, is_poe2
 from src.prices import PriceBook
 from src.clipboard import Clipboard, watch_items
+from src.craft import craft_intent
 from src.loot import ItemChecks, LootAdvisor, asks_item_check, describe, read_item
-from src.builds import BuildBook
+from src.builds import BUILDS_DIR, BuildBook
+from src.lootfilter import LootFilter
 from src.trade import TradeClient
 from src.usage import UsageMeter
 from src.twitch_bot import TwitchChat
@@ -35,10 +37,12 @@ UNPROMPTED_TICK_S = 15.0
 FRAME_RETRY_S = 60.0  # screen unchanged/dark: wait this long before another OBS screenshot
 STALE_MESSAGE_S = 30.0  # don't answer mentions older than this
 GAME_REFRESH_S = 120.0  # how often to re-read the channel's Twitch category
+FILTER_REFRESH_S = 600.0  # check the base loot filter for updates
 REPLY_DEADLINE_S = 25.0  # hard cap on one reply (LLM, maybe web search + 2nd LLM call)
 MAX_SEND_WAIT_S = 10.0  # if the send guard needs longer than this, skip the reply
 HEALTHY_RUN_S = 120.0
-ITEM_CHECK_DEADLINE_S = 20.0  # one Ctrl+C price check (trade search + fetch, maybe twice)
+ITEM_CHECK_DEADLINE_S = 100.0  # one Ctrl+C price check, with its wait for the trade site's limit
+ITEM_ASK_WAIT_S = 20.0  # "olha o item do Ctrl+C" waits this long for a running check
 MENTION_GRAB_TIMEOUT_S = 2.5  # a streamer reply waits at most this long for a frame  # a task that ran this long resets its restart backoff
 # Gemini 3.x can't fully disable thinking; thinking tokens may count toward max_tokens.
 # Keep headroom here — safety.filter_output enforces the real word limit.
@@ -139,20 +143,27 @@ async def chat_loop(
                     priority=True,
                 )
                 continue
+        if items is not None and builds is not None and msg.is_broadcaster \
+                and brain.is_addressed(msg) and craft_intent(msg.text):
+            # "dtechbot, como crafto esse item?": steps for the last Ctrl+C, no LLM call
+            answer = builds.craft(items.last_item())
+            log.info("craft answer: %s", answer[:200])
+            await send_lines(item_out or out, answer)
+            continue
         if items is not None and msg.is_broadcaster and brain.is_addressed(msg) \
                 and asks_item_check(msg.text):
             # "dtechbot, olha o item do Ctrl+C": the standard verdict, no LLM call
-            line = await items.latest(ITEM_CHECK_DEADLINE_S)
+            line = await items.latest(ITEM_ASK_WAIT_S)
             line = line or "Não vi nenhum item no Ctrl+C. Copia o item no jogo e me chama de novo."
             log.info("item verdict asked: %s", line)
-            await (item_out or out).send(line, priority=True)
+            await send_lines(item_out or out, line)
             continue
         if builds is not None and msg.is_broadcaster and brain.is_addressed(msg):
             # "essa é a minha build" / "build alvo" / "quais passivas eu pego?": no LLM call
-            answer = await builds.command(msg.text)
+            answer = await builds.command(msg.text, poe2=is_poe2(brain.game))
             if answer:
                 log.info("build answer: %s", answer[:200])
-                await (item_out or out).send(answer, priority=True)
+                await send_lines(item_out or out, answer)
                 continue
         if watch is not None:
             warning = watch.check(msg)
@@ -233,6 +244,13 @@ async def unprompted_loop(
             await out.send(text)
 
 
+async def filter_loop(builds: BuildBook, every_s: float = FILTER_REFRESH_S) -> None:
+    """Keep DTechBot.filter in step with the streamer's base filter (e.g. a NeverSink update)."""
+    while True:
+        await asyncio.to_thread(builds.refresh_filter)
+        await asyncio.sleep(every_s)
+
+
 async def game_loop(chat: TwitchChat, brain: Brain, every_s: float = GAME_REFRESH_S) -> None:
     """Keep brain.game in step with the channel's Twitch category."""
     await asyncio.sleep(5)  # let the Twitch client log in first
@@ -253,42 +271,98 @@ async def price_loop(brain: Brain, prices: PriceBook, every_s: float = 300.0) ->
         await asyncio.sleep(every_s)
 
 
+def pack_lines(text: str, limit: int = 440) -> list[str]:
+    """Join the lines of an answer into as few chat messages as fit ``limit`` characters."""
+    out: list[str] = []
+    for line in (ln.strip() for ln in text.splitlines()):
+        if not line:
+            continue
+        if out and len(out[-1]) + 1 + len(line) <= limit:
+            out[-1] += " " + line
+        else:
+            out.append(line)
+    return out
+
+
+async def send_lines(out: Mouth, text: str, limit: int = 440) -> None:
+    for part in pack_lines(text, limit):
+        await out.send(part, priority=True)
+
+
 async def loot_loop(
     brain: Brain, advisor: LootAdvisor, out: Mouth, checks: ItemChecks, announce: bool = False,
     builds: BuildBook | None = None,
 ) -> None:
-    """Ctrl+C over an item in game -> where to sell it and for how much, or disenchant/salvage."""
-    refreshing: set[asyncio.Task] = set()
+    """Ctrl+C over an item -> sell or discard; Shift+Ctrl+C -> is it good for the build?
 
-    async def on_item(text: str) -> None:
+    One answer per shortcut. Market checks (slow: trade site) run one by one in a worker, so
+    they never delay a build check or hide the next copy.
+    """
+    refreshing: set[asyncio.Task] = set()
+    queue: asyncio.Queue[str] = asyncio.Queue()
+
+    async def market(text: str) -> None:
         item = await read_item(text, advisor.trade)
         if item is None:
             log.info("could not read the copied item")
             return
         prices = advisor.prices
-        if prices is not None and not prices.ready:
-            await prices.refresh()  # first check ever: prices are needed now
-        elif prices is not None and prices.due() and not refreshing:
-            task = asyncio.create_task(prices.refresh())  # don't make this check wait
-            refreshing.add(task)
-            task.add_done_callback(refreshing.discard)
-        checks.started()
+        checks.started(item)
         line = None
         try:
+            if prices is not None and not prices.ready:
+                await prices.refresh()  # first check ever: prices are needed now
+            elif prices is not None and prices.due() and not refreshing:
+                task = asyncio.create_task(prices.refresh())  # don't make this check wait
+                refreshing.add(task)
+                task.add_done_callback(refreshing.discard)
             verdict = await asyncio.wait_for(advisor.check(item), ITEM_CHECK_DEADLINE_S)
             line = advisor.market_line(item, verdict)
         except TimeoutError:
             log.warning("item check timed out: %s", item.short())
+            if announce:
+                await out.send(f"📦 {item.name} → O mercado demorou pra responder, tenta de novo.", priority=True)
             return
         finally:
             checks.finished(line)
         log.debug("item check: %s -> %s: %s", item.short(), verdict.action, verdict.text)
+        log.info("item mods: %s | %s", item.short(), "; ".join(m.text for m in item.mods))
         brain.remember_item(describe(item, verdict))
         if announce:
             # The send is logged ("Sent ..."), so the line isn't logged twice.
-            await out.send(f"📦 {item.name} → {line}", priority=True)
+            await send_lines(out, f"📦 {item.name} → {line}")
         else:
             log.info("item check: %s → %s", item.name, line)
+
+    async def market_worker() -> None:
+        while True:
+            text = await queue.get()
+            try:
+                await market(text)
+            except Exception:  # one bad check must not stop the next ones
+                log.exception("item check failed")
+            finally:
+                queue.task_done()
+
+    async def on_item(text: str) -> None:
+        queue.put_nowait(text)
+
+    async def on_build_item(text: str) -> None:
+        """Shift+Ctrl+C: always answered, it is a direct question (no market search)."""
+        if not text:
+            await out.send(
+                "🧩 Não vi o item. Dá Ctrl+C nele e depois Shift+Ctrl+C.", priority=True
+            )
+            return
+        item = await read_item(text, advisor.trade)
+        if item is None:
+            log.info("could not read the copied item")
+            return
+        log.info("item mods: %s | %s", item.short(), "; ".join(m.text for m in item.mods))
+        line = builds.item_line(item) if builds is not None else "As builds estão desligadas."
+        checks.answered(item, f"🧩 {item.name} → {line}")
+        brain.remember_item(f"{describe(item)}\nPara a build do streamer: {line}")
+        await send_lines(out, f"🧩 {item.name} → {line}")
 
     async def on_build(code: str) -> None:
         if builds is None:
@@ -297,7 +371,12 @@ async def loot_loop(
         if answer:
             await out.send(answer, priority=True)
 
-    await watch_items(on_item, on_build=on_build)
+    worker = asyncio.create_task(market_worker())
+    try:
+        await watch_items(on_item, on_build=on_build, on_build_item=on_build_item)
+        await queue.join()
+    finally:
+        worker.cancel()
 
 
 def voice_message(settings: Settings, transcript: str) -> ChatMessage:
@@ -360,8 +439,8 @@ async def run() -> None:
         )
         advisor = LootAdvisor(prices, trade, settings.loot_min_sell_exalted)
         log.info(
-            "item checks on: Ctrl+C over an item in PoE2, then ask 'olha o item do Ctrl+C' (answers by %s%s)",
-            loot_mode, ", also right after the copy" if settings.loot_announce else "",
+            "item checks on: Ctrl+C = sell or discard, Shift+Ctrl+C = good for the build? (answers by %s%s)",
+            loot_mode, "" if settings.loot_announce else "; Ctrl+C only when asked: 'olha o item do Ctrl+C'",
         )
     elif settings.loot_check:
         log.info("item checks off: the clipboard is only readable on Windows")
@@ -371,11 +450,18 @@ async def run() -> None:
         log.info("vision is off (VISION_ENABLED=false)")
     credit = CreditCommand() if settings.credit else None
     checks = ItemChecks() if trade is not None else None
-    builds = BuildBook() if trade is not None else None
-    if builds is not None:
+    builds = None
+    if trade is not None:
+        loot_filter = LootFilter(state=BUILDS_DIR / "filter_base.txt") if settings.loot_filter else None
+        builds = BuildBook(loot_filter=loot_filter, trade=trade, prices=prices)
         await builds.load()
         brain.build_context = builds.context
     loot_out = Mouth(chat, speaker, loot_mode)
+    if builds is not None:
+        async def _build_notice(text: str) -> None:
+            await loot_out.send(text, priority=True)
+
+        builds.notify = _build_notice
     tasks = [
         asyncio.create_task(supervise("twitch", chat.start)),
         asyncio.create_task(
@@ -395,6 +481,8 @@ async def run() -> None:
         log.info("chat credit off (BOT_CREDIT=false): show the credit another way (see LICENSE)")
     if prices is not None:
         tasks.append(asyncio.create_task(supervise("prices", lambda: price_loop(brain, prices))))
+    if builds is not None and builds.loot_filter is not None:
+        tasks.append(asyncio.create_task(supervise("filter", lambda: filter_loop(builds))))
     if trade is not None and checks is not None:
         tasks.append(
             asyncio.create_task(

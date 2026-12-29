@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from src.brain import NOT_FOUND_LINES, NOT_SURE_LINES, SEARCHING_LINES, Brain, _search_query
 from src.budget import CallBudget
-from src.search import format_results
+from src.search import MAX_RESULT_CHARS, format_results
 from tests.conftest import FakeProvider, chat, make_settings
 
 
@@ -102,7 +102,7 @@ def test_format_results_strips_urls_and_caps() -> None:
     }
     out = format_results(data)
     assert out is not None and out.startswith("Resumo: Malenia")
-    assert "https://" not in out and len(out) <= 1500
+    assert "https://" not in out and len(out) <= MAX_RESULT_CHARS
     assert format_results({}) is None
 
 
