@@ -75,6 +75,10 @@ IGNORED_RE = re.compile(
 EXACT_INT_RE = re.compile(r"Level of all|Charm Slot", re.IGNORECASE)
 # Implicits that define the item's market value (belts' charm slots, Solar Amulet spirit).
 KEY_IMPLICIT_RE = re.compile(r"Charm Slot|to Spirit", re.IGNORECASE)
+# Single-element/chaos resistance rolls <= 10% (e.g. T8 "+6% Lightning Res") are filler:
+# keeping them in the search matches +35% Res endgame items instead of comparable trash.
+SINGLE_RES_RE = re.compile(r"to (?:Fire|Cold|Lightning|Chaos) Resistance$", re.IGNORECASE)
+TINY_RES_MAX = 10.0
 # Bases whose implicit/granted skill itself drives price (keep exact type in query).
 VALUED_BASES = frozenset({"Rattling Sceptre", "Solar Amulet"})
 # Attack weapons whose price is driven primarily by total DPS (avoid comparing 90 DPS vs 400 DPS).
@@ -355,6 +359,9 @@ class TradeClient:
                     continue
                 sid, inverted = found
                 v = None if inverted else _roll(mod)
+                # Drop tiny single-element resistance filler (e.g. T8 "+6% Lightning Resistance")
+                if v is not None and v <= TINY_RES_MAX and SINGLE_RES_RE.search(mod.text):
+                    continue
                 exact = bool(EXACT_INT_RE.search(mod.text))
                 if sid in rolls:
                     old_v, old_exact = rolls[sid]
@@ -396,6 +403,18 @@ class TradeClient:
                         }
                     }
                 }
+            elif category and category.startswith("armour."):
+                # Cap defences so low-base/low-tier boots (208 AR / 57 ES) never match 500 AR / 150 ES gear.
+                eq: dict = {}
+                max_mult = 1.45 if strict else 1.6
+                if item.armour > 0:
+                    eq["ar"] = {"max": _floor(item.armour * max_mult)}
+                if item.evasion > 0:
+                    eq["ev"] = {"max": _floor(item.evasion * max_mult)}
+                if item.energy_shield > 0:
+                    eq["es"] = {"max": _floor(item.energy_shield * max_mult)}
+                if eq:
+                    q.setdefault("filters", {})["equipment_filters"] = {"filters": eq}
         q.setdefault("filters", {})["type_filters"] = {"filters": type_filters}
         return {"query": q, "sort": {"price": "asc"}}, matched
 

@@ -75,6 +75,8 @@ class Item:
     mods: list[Mod] = field(default_factory=list)
     req_level: int = 0  # "Requires: Level 45"
     spirit: int = 0  # "Spirit: 100" property (sceptres)
+    armour: int = 0  # "Armour: 208" property (armour)
+    evasion: int = 0  # "Evasion Rating: 300" property (armour)
     energy_shield: int = 0  # "Energy Shield: 289" property (armour)
     dps: float = 0.0  # total weapon DPS (computed from Damage lines * Attacks per Second)
 
@@ -197,6 +199,10 @@ def _read_properties(item: Item, sec: list[str]) -> bool:
             item.req_level = int(m.group(1)) if m else item.req_level
         elif line.startswith("Spirit:"):
             item.spirit = _first_int(line)
+        elif line.startswith("Armour:"):
+            item.armour = _first_int(line)
+        elif line.startswith("Evasion Rating:"):
+            item.evasion = _first_int(line)
         elif line.startswith("Energy Shield:"):
             item.energy_shield = _first_int(line)
         elif _PROPERTY_RE.match(line) and not line.startswith("Grants Skill:"):

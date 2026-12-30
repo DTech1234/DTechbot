@@ -353,6 +353,30 @@ def test_weapon_dps_bounds_prevent_comparing_trash_vs_endgame(tmp_path) -> None:
     assert dps_filter["max"] == 112.0
 
 
+def test_armour_skips_tiny_res_and_caps_defences(tmp_path) -> None:
+    t = _client(tmp_path)
+    t._stats = build_stat_index({"result": [{"id": "explicit", "entries": [
+        {"id": "explicit.ms", "text": "#% increased Movement Speed"},
+        {"id": "explicit.light_res", "text": "#% to Lightning Resistance"},
+        {"id": "explicit.all_res", "text": "#% to all Elemental Resistances"},
+        {"id": "explicit.int", "text": "# to Intelligence"},
+    ]}]})
+    boots = parse_item(
+        "Item Class: Boots\nRarity: Rare\nLoath Road\nApostle Leggings\n--------\n"
+        "Armour: 208 (augmented)\nEnergy Shield: 57 (augmented)\n--------\n"
+        "Item Level: 78\n--------\n"
+        "25% increased Movement Speed\n+6% to Lightning Resistance\n+23 to Intelligence\n"
+        "+8% to all Elemental Resistances"
+    )
+    qb, _ = t._query(boots, strict=True)
+    ids = {f["id"] for f in qb["query"]["stats"][0]["filters"]}
+    assert "explicit.light_res" not in ids  # T8 +6% skipped
+    assert "explicit.all_res" in ids  # +8% All Ele Res kept
+    eq = qb["query"]["filters"]["equipment_filters"]["filters"]
+    assert eq["ar"]["max"] == 301.0  # 208 * 1.45
+    assert eq["es"]["max"] == 82.0   # 57 * 1.45
+
+
 def test_searches_instant_buyout_listings(tmp_path) -> None:
     # "online" sees only in-person sellers: 2 of 399 listings, and 162 ex for a 1 ex item.
     q, _ = _client(tmp_path)._query(parse_item(RING_ADVANCED), strict=True)
