@@ -33,6 +33,7 @@ LOCAL_AFTER_S = 3.0  # the local voice joins the race after this long (0 = alway
 MAX_QUEUED = 3  # lines waiting to be spoken; more than this and new lines are dropped
 MIC_TAIL_S = 0.6  # keep the mic muted this long after playback (room echo)
 MAX_SPOKEN_CHARS = 400
+PIPER_LEVEL = 0.4  # Piper is ~2.4x louder than the Edge voices (measured RMS 0.20 vs 0.08)
 
 REPLY_MODES = ("chat", "voice", "both")
 
@@ -91,8 +92,9 @@ class PiperVoice:
 
     name = "piper"
 
-    def __init__(self, model_path: str, rate: str = "+0%") -> None:
+    def __init__(self, model_path: str, rate: str = "+0%", volume: str = "+0%") -> None:
         self.model_path = model_path
+        self._gain = PIPER_LEVEL * max(0.0, 1.0 + _pct(volume) / 100.0)  # same scale as Edge
         self.name = f"piper:{Path(model_path).stem}"
         pct = _pct(rate)
         self._length_scale = 1.0 / max(0.5, 1.0 + pct / 100.0)  # +10% faster = shorter
@@ -113,7 +115,8 @@ class PiperVoice:
         rate = int(self._voice.config.sample_rate)
         if not chunks:
             return np.zeros(0, dtype=np.float32), rate
-        return np.concatenate(chunks).astype(np.float32, copy=False), rate
+        samples = np.concatenate(chunks).astype(np.float32, copy=False)
+        return np.clip(samples * self._gain, -1.0, 1.0), rate
 
 
 def _pct(text: str) -> float:
@@ -348,7 +351,7 @@ def build_speaker(settings: Any) -> Speaker:
     """Edge voices from TTS_VOICE (comma-separated) plus the local Piper voice, if installed."""
     names = [v.strip() for v in str(settings.tts_voice).split(",") if v.strip()]
     voices = [EdgeVoice(n, rate=settings.tts_rate, volume=settings.tts_volume) for n in names]
-    local = build_local_voice(getattr(settings, "tts_local_voice", ""), settings.tts_rate)
+    local = build_local_voice(getattr(settings, "tts_local_voice", ""), settings.tts_rate, settings.tts_volume)
     log.info(
         "voices: %s%s", ", ".join(names) or "(none)",
         f" + local {local.name} after {settings.tts_local_after_s:g}s" if local else " (no local voice)",
@@ -359,7 +362,7 @@ def build_speaker(settings: Any) -> Speaker:
     )
 
 
-def build_local_voice(model_path: str, rate: str = "+0%") -> PiperVoice | None:
+def build_local_voice(model_path: str, rate: str = "+0%", volume: str = "+0%") -> PiperVoice | None:
     """The Piper voice, or None (no model file, or piper-tts not installed)."""
     if not model_path:
         return None
@@ -375,7 +378,7 @@ def build_local_voice(model_path: str, rate: str = "+0%") -> PiperVoice | None:
     except ImportError:
         log.info("piper-tts is not installed: no local voice")
         return None
-    return PiperVoice(model_path, rate)
+    return PiperVoice(model_path, rate, volume)
 
 
 async def say_once(speaker: Speaker, text: str) -> bool:

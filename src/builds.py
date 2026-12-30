@@ -66,7 +66,7 @@ _BACK_RE = re.compile(r"\b(?:volta|voltar|antiga|anterior|salvas|salvei)\b")
 
 
 def build_intent(text: str) -> str | None:
-    """'target' | 'mine' | 'next' | 'back' | 'filter' | None, from what the streamer said."""
+    """'target' | 'mine' | 'next' | 'back' | 'filter' | 'gear' | 'plan' | 'stats' | None, from what the streamer said."""
     t = _norm(text)
     if filter_intent(t):
         return "filter"
@@ -83,6 +83,8 @@ def build_intent(text: str) -> str | None:
         return "next"
     if advisor.plan_intent(t):
         return "plan"
+    if advisor.stats_intent(t):
+        return "stats"
     return None
 
 
@@ -191,7 +193,7 @@ class BuildBook:
 
         ``poe2``: the stream is on PoE2 now; "tô morrendo muito" means nothing in another game."""
         intent = build_intent(text)
-        if intent is None or (intent == "plan" and not poe2):
+        if intent is None or (intent in ("plan", "stats") and not poe2):
             return None
         try:
             if intent == "target":
@@ -204,6 +206,8 @@ class BuildBook:
                 return self.update_filter() or "Não achei a pasta do Path of Exile 2 pra gravar o filtro."
             if intent == "plan":
                 return self.improve()
+            if intent == "stats":
+                return self.stats(text)
             if intent == "gear":
                 return self.start_gear_search()
             return await self.next_passives()
@@ -246,6 +250,12 @@ class BuildBook:
         if self.current is None:
             return "Primeiro me passa a sua build: copia ela no PoB e fala \"essa é a minha build\"."
         return advisor.plan_text(self.current, self.prices)
+
+    def stats(self, text: str) -> str:
+        """'como estão minhas resistências?': numbers from the saved build."""
+        if self.current is None:
+            return "Primeiro me passa a sua build: copia ela no PoB e fala \"essa é a minha build\"."
+        return advisor.stats_text(self.current, _norm(text))
 
     def update_filter(self) -> str | None:
         """Rewrite DTechBot.filter from the current build's gear."""

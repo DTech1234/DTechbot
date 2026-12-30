@@ -1,6 +1,6 @@
 import random
 
-from src.brain import SKIP_TOKEN, Brain
+from src.brain import LLM_DOWN_LINES, SKIP_TOKEN, Brain
 from src.budget import CallBudget
 from tests.conftest import FakeProvider, chat, make_settings
 
@@ -117,9 +117,18 @@ async def test_mention_never_silent_falls_back_to_joke(clock):
     assert "piada" in p.calls[0][1]  # the task asks for a joke instead of silence
 
 
-async def test_mention_joke_when_llm_fails(clock):
-    brain, _ = make_brain(clock, FakeProvider(None))
-    assert await brain.respond_to(chat("@dtechbot oi"))
+async def test_mention_says_the_ai_is_down_instead_of_joking(clock, monkeypatch):
+    monkeypatch.setattr("src.brain.LLM_RETRY_WAIT_S", 0)
+    brain, p = make_brain(clock, FakeProvider(None))
+    assert await brain.respond_to(chat("@dtechbot oi")) in LLM_DOWN_LINES
+    assert len(p.calls) == 2
+
+
+async def test_mention_retries_a_failed_llm_call(clock, monkeypatch):
+    monkeypatch.setattr("src.brain.LLM_RETRY_WAIT_S", 0)
+    brain, p = make_brain(clock, FakeProvider([None, "agora foi!"]))
+    assert await brain.respond_to(chat("@dtechbot oi")) == "agora foi!"
+    assert len(p.calls) == 2
 
 
 async def test_unprompted_with_image_and_skip(clock):

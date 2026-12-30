@@ -28,3 +28,6 @@ certs/
 
 # Local game knowledge (poe2db snapshot, poe.ninja price cache): personal use only
 data/
+
+# Personal build plan notes
+PLANO_BUILD.md

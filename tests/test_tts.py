@@ -237,3 +237,17 @@ def test_build_speaker_reads_voice_list(tmp_path) -> None:
     sp = build_speaker(s)
     assert [v.name for v in sp._voices] == ["pt-BR-AntonioNeural", "pt-BR-FranciscaNeural"]
     assert sp._local is None  # model file missing: no local voice, no crash
+
+
+def test_local_voice_follows_the_volume_setting() -> None:
+    from types import SimpleNamespace
+
+    from src.tts import PIPER_LEVEL, PiperVoice
+
+    pytest.importorskip("piper_tts")
+    v = PiperVoice("x.onnx", volume="-40%")
+    v._voice = SimpleNamespace(
+        synthesize=lambda text, syn_config: [SimpleNamespace(audio_float_array=np.ones(4, dtype=np.float32))],
+        config=SimpleNamespace(sample_rate=22050),
+    )
+    assert np.allclose(v("oi")[0], PIPER_LEVEL * 0.6)

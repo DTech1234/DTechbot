@@ -64,7 +64,25 @@ CATEGORIES = {
 SEARCH_KINDS = ("explicit", "crafted", "desecrated", "fractured")
 _SPACE_RE = re.compile(r"\s+")
 # Mods no buyer pays for: left out of searches so they don't hide similar items.
-IGNORED_RE = re.compile(r"Light Radius|Attribute Requirements|Stun Threshold", re.IGNORECASE)
+IGNORED_RE = re.compile(
+    r"Light Radius|Attribute Requirements|Stun Threshold|"
+    r"Physical Thorns damage|Life per enemy killed|Mana per enemy killed|"
+    r"reduced (?:Chill|Shock|Ignite) duration",
+    re.IGNORECASE,
+)
+# Discrete small-integer mods whose exact value drives 5x-20x price jumps
+# (+4 Minion Skills must NEVER be searched as +3; Has 2/3 Charm Slots never as 1).
+EXACT_INT_RE = re.compile(r"Level of all|Charm Slot", re.IGNORECASE)
+# Implicits that define the item's market value (belts' charm slots, Solar Amulet spirit).
+KEY_IMPLICIT_RE = re.compile(r"Charm Slot|to Spirit", re.IGNORECASE)
+# Bases whose implicit/granted skill itself drives price (keep exact type in query).
+VALUED_BASES = frozenset({"Rattling Sceptre", "Solar Amulet"})
+# Attack weapons whose price is driven primarily by total DPS (avoid comparing 90 DPS vs 400 DPS).
+ATTACK_WEAPONS = frozenset({
+    "weapon.claw", "weapon.dagger", "weapon.onesword", "weapon.oneaxe", "weapon.onemace",
+    "weapon.spear", "weapon.flail", "weapon.twosword", "weapon.twoaxe", "weapon.twomace",
+    "weapon.warstaff", "weapon.talisman", "weapon.bow", "weapon.crossbow",
+})
 
 
 def norm_stat(text: str) -> str:
@@ -282,14 +300,23 @@ class TradeClient:
         ``local``: armour and weapons list their own defences/damage as separate
         "(Local)" stats ("60% increased Evasion Rating" on a chest is local)."""
         # Buyers filter by explicit stats; fractured/desecrated/crafted rolls count there too.
-        groups = ("explicit", mod.kind) if mod.kind != "explicit" else ("explicit",)
+        # Implicits (e.g. belt Charm Slots, Solar Amulet Spirit) live in the "implicit" group.
+        if mod.kind == "implicit":
+            groups = ("implicit",)
+        elif mod.kind != "explicit":
+            groups = ("explicit", mod.kind)
+        else:
+            groups = ("explicit",)
         key = norm_stat(mod.template)
         alt = key.replace(" reduced ", " increased ") if " reduced " in key else None
+        candidates = [(key, False)]
+        if "charm slots" in key:
+            candidates.append((key.replace("charm slots", "charm slot"), False))
+        if alt:
+            candidates.append((alt, True))
         for g in groups:
             table = self._stats.get(g, {})
-            for k, inverted in ((key, False), (alt, True)):
-                if not k:
-                    continue
+            for k, inverted in candidates:
                 if local and f"{k} (local)" in table:
                     return table[f"{k} (local)"], inverted
                 if k in table:
@@ -316,10 +343,11 @@ class TradeClient:
         else:
             # The trade site sums a stat over all its mods (two '% increased Armour'
             # lines are one stat): add the rolls up the same way.
-            rolls: dict[str, float | None] = {}
+            rolls: dict[str, tuple[float | None, bool]] = {}
             local = CATEGORIES.get(item.item_class, "").startswith(("armour.", "weapon."))
             for mod in item.mods:
-                if mod.kind not in SEARCH_KINDS or IGNORED_RE.search(mod.text):
+                is_key_implicit = mod.kind == "implicit" and bool(KEY_IMPLICIT_RE.search(mod.text))
+                if (mod.kind not in SEARCH_KINDS and not is_key_implicit) or IGNORED_RE.search(mod.text):
                     continue
                 found = self._lookup(mod, local)
                 if found is None:
@@ -327,16 +355,19 @@ class TradeClient:
                     continue
                 sid, inverted = found
                 v = None if inverted else _roll(mod)
+                exact = bool(EXACT_INT_RE.search(mod.text))
                 if sid in rolls:
-                    old = rolls[sid]
-                    rolls[sid] = None if old is None or v is None else old + v
+                    old_v, old_exact = rolls[sid]
+                    rolls[sid] = (None if old_v is None or v is None else old_v + v, old_exact or exact)
                 else:
-                    rolls[sid] = v
+                    rolls[sid] = (v, exact)
             filters = []
-            for sid, v in rolls.items():
+            for sid, (v, exact) in rolls.items():
                 f: dict = {"id": sid}
                 if v is not None:
-                    f["value"] = {"min": _floor(v * (MIN_ROLL if strict else 0.7))}
+                    # Never multiply discrete +Levels / Charm Slots by 0.85 or 0.7.
+                    min_v = float(int(v)) if exact else _floor(v * (MIN_ROLL if strict else 0.7))
+                    f["value"] = {"min": min_v}
                 filters.append(f)
             if not filters:
                 return None, 0
@@ -350,9 +381,22 @@ class TradeClient:
             category = CATEGORIES.get(item.item_class)
             if category:
                 type_filters["category"] = {"option": category}
-            elif item.base:
+            if item.base in VALUED_BASES or (not category and item.base):
                 q["type"] = item.base
-        q["filters"] = {"type_filters": {"filters": type_filters}}
+            if item.spirit > 0 and category == "weapon.sceptre":
+                q.setdefault("filters", {})["equipment_filters"] = {
+                    "filters": {"spirit": {"min": _floor(item.spirit * (MIN_ROLL if strict else 0.75))}}
+                }
+            elif item.dps > 0 and category in ATTACK_WEAPONS:
+                q.setdefault("filters", {})["equipment_filters"] = {
+                    "filters": {
+                        "dps": {
+                            "min": _floor(item.dps * (MIN_ROLL if strict else 0.7)),
+                            "max": _floor(item.dps * (1.25 if strict else 1.4)),
+                        }
+                    }
+                }
+        q.setdefault("filters", {})["type_filters"] = {"filters": type_filters}
         return {"query": q, "sort": {"price": "asc"}}, matched
 
     # ----- http -------------------------------------------------------------------
@@ -508,9 +552,18 @@ def _floor(x: float) -> float:
 def estimate(values_ex: list[float], *, few: bool = False) -> tuple[float, float] | None:
     """(suggested price, cheapest) in exalted from cheapest-first listing prices.
 
-    ``few``: too few similar items for a market price, so only the cheapest one counts."""
+    ``few``: too few similar items for a market price, so only the cheapest one counts.
+    With enough listings, trim obvious low-ball price-fixer outliers (< 25% of the 4th cheapest)."""
     vals = sorted(v for v in values_ex if v > 0)
     if not vals:
         return None
-    head = vals[:1] if few else vals[:3]  # asking prices above the cheapest few rarely sell
-    return statistics.median(head), vals[0]
+    if few:
+        return vals[0], vals[0]
+    cheapest = vals[0]
+    if len(vals) >= 6:
+        ref = vals[3]
+        clean = [v for v in vals if v >= ref * 0.25]
+        if len(clean) >= 3:
+            vals = clean
+    head = vals[:3]  # asking prices above the cheapest real few rarely sell
+    return statistics.median(head), cheapest

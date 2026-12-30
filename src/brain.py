@@ -45,6 +45,13 @@ NOT_SURE_LINES = (
     "Essa eu não sei de cabeça, mano. Não vou chutar.",
     "Rapaz, essa me pegou. Não sei, e não vou inventar KEKW",
 )
+# The AI provider failed twice: say so. A joke here looked like the bot ignored the question.
+LLM_DOWN_LINES = (
+    "Minha IA não respondeu agora. Me pergunta de novo daqui a pouquinho?",
+    "Deu ruim na conexão com a minha IA, não foi culpa sua. Tenta de novo já já.",
+    "A IA travou bem nessa hora. Repete a pergunta em alguns segundos?",
+)
+LLM_RETRY_WAIT_S = 0.5
 NOT_FOUND_LINES = (
     "Procurei e não achei nada confiável, mano. Melhor não chutar.",
     "Pesquisei e não achei, rapaz. Essa vai ficar no mistério.",
@@ -320,7 +327,7 @@ class Brain:
         user = self._build_user(task=task, reply_to=msg)
         if game_data:
             user = _insert_block(user, game_data)
-        raw = await self._complete(user, image_jpeg)
+        raw = await self._complete(user, image_jpeg, retry=True)
         query = _search_query(raw)
         command = parse_command(raw) if helper and act is not None else None
         if command is not None and command.kind == "jogo":
@@ -349,6 +356,8 @@ class Brain:
                 reply = await self._search_and_answer(msg, query, notify, words, chars)
             else:
                 reply = self._pick(NOT_SURE_LINES)
+        elif raw is None:
+            reply = self.llm_down_line()
         else:
             reply = self._filter(raw, words, chars)
         if reply is None:
@@ -583,19 +592,36 @@ class Brain:
             return self._pick(NOT_FOUND_LINES)
         task = task.format(words=words) + (COACH_TASK if self.coach_active() else "")
         user = _insert_block(self._build_user(task=task, reply_to=msg), block)
-        raw = await self._complete(user, None)
+        raw = await self._complete(user, None, retry=True)
+        if raw is None:
+            return self.llm_down_line()
         if _search_query(raw) is not None:
             return self._pick(NOT_FOUND_LINES)
         return self._filter(raw, words, chars) or self._pick(NOT_FOUND_LINES)
 
-    async def _complete(self, user: str, image_jpeg: bytes | None) -> str | None:
+    def llm_down_line(self) -> str:
+        """Honest line for when the AI didn't answer in time (also used by main on a timeout)."""
+        return self._pick(LLM_DOWN_LINES)
+
+    async def _complete(
+        self, user: str, image_jpeg: bytes | None, *, retry: bool = False
+    ) -> str | None:
+        """One LLM call; ``retry``: a second try after a failure (503s and timeouts are brief)."""
+        raw = await self._complete_once(user, image_jpeg)
+        if raw is None and retry and self._budget.try_acquire(KIND_OTHER):
+            log.info("LLM call failed; trying once more")
+            await asyncio.sleep(LLM_RETRY_WAIT_S)
+            raw = await self._complete_once(user, image_jpeg)
+        return raw
+
+    async def _complete_once(self, user: str, image_jpeg: bytes | None) -> str | None:
         try:
             raw = await self._provider.complete(self._system, user, image_jpeg)
         except Exception as exc:  # providers must not raise, but never crash the loop
             log.warning("Provider raised %s", type(exc).__name__)
             return None
         if raw is None:
-            log.info("Silent: LLM call failed (see warning above)")
+            log.info("LLM gave no answer (see warning above)")
         return raw
 
     def _filter(self, raw: str | None, words: int, chars: int) -> str | None:

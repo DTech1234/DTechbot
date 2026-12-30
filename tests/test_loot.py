@@ -295,6 +295,62 @@ def test_estimate_uses_cheapest_few() -> None:
     assert estimate([4, 7, 30, 300, 300]) == (7, 4)
     assert estimate([]) is None
     assert estimate([4, 300, 300], few=True) == (4, 4)  # 2-3 asking prices aren't a market
+    # Low-ball price-fixer outliers (< 25% of the 4th cheapest) are trimmed when >= 6 listings.
+    assert estimate([1, 1, 15, 18, 20, 22, 25]) == (18, 1)
+
+
+def test_query_preserves_exact_minion_levels_spirit_and_base(tmp_path) -> None:
+    t = _client(tmp_path)
+    t._stats = build_stat_index({"result": [
+        {"id": "explicit", "entries": [
+            {"id": "explicit.minion_lvl", "text": "# to Level of all Minion Skills"},
+            {"id": "explicit.life", "text": "# to maximum Life"},
+            {"id": "explicit.thorns", "text": "# to # Physical Thorns damage"},
+        ]},
+        {"id": "implicit", "entries": [
+            {"id": "implicit.charm_slot", "text": "Has # Charm Slot"},
+        ]},
+    ]})
+    sceptre = parse_item(
+        "Item Class: Sceptres\nRarity: Rare\nEmpyrean Weaver\nRattling Sceptre\n--------\n"
+        "Spirit: 148\n--------\nItem Level: 80\n--------\n"
+        "+4 to Level of all Minion Skills\n60 to 92 Physical Thorns damage"
+    )
+    q_strict, _ = t._query(sceptre, strict=True)
+    q_loose, _ = t._query(sceptre, strict=False)
+    assert q_strict["query"]["type"] == "Rattling Sceptre"
+    assert q_strict["query"]["filters"]["equipment_filters"]["filters"]["spirit"] == {"min": 125.0}
+    fs = {f["id"]: f.get("value") for f in q_strict["query"]["stats"][0]["filters"]}
+    fl = {f["id"]: f.get("value") for f in q_loose["query"]["stats"][0]["filters"]}
+    assert fs == {"explicit.minion_lvl": {"min": 4.0}}  # never downgraded to 3
+    assert fl == {"explicit.minion_lvl": {"min": 4.0}}  # never downgraded to 2
+
+    belt = parse_item(
+        "Item Class: Belts\nRarity: Rare\nGale Tether\nLong Belt\n--------\n"
+        "Item Level: 82\n--------\nHas 2 Charm Slots (implicit)\n--------\n+143 to maximum Life"
+    )
+    qb, _ = t._query(belt, strict=True)
+    fb = {f["id"]: f.get("value") for f in qb["query"]["stats"][0]["filters"]}
+    assert fb["implicit.charm_slot"] == {"min": 2.0}
+    assert fb["explicit.life"] == {"min": 121.0}
+
+
+def test_weapon_dps_bounds_prevent_comparing_trash_vs_endgame(tmp_path) -> None:
+    t = _client(tmp_path)
+    t._stats = build_stat_index({"result": [{"id": "explicit", "entries": [
+        {"id": "explicit.leech", "text": "Leeches #% of Physical Damage as Life"},
+        {"id": "explicit.cold", "text": "Adds # to # Cold Damage"},
+    ]}]})
+    spear = parse_item(
+        "Item Class: Spears\nRarity: Rare\nHate Edge\nPronged Spear\n--------\n"
+        "Physical Damage: 24-71\nCold Damage: 6-15 (cold)\nAttacks per Second: 1.55\n--------\n"
+        "Item Level: 73\n--------\nAdds 6 to 15 Cold Damage\nLeeches 9.73% of Physical Damage as Life"
+    )
+    assert abs(spear.dps - 89.9) < 0.2
+    qs, _ = t._query(spear, strict=True)
+    dps_filter = qs["query"]["filters"]["equipment_filters"]["filters"]["dps"]
+    assert dps_filter["min"] == 76.0
+    assert dps_filter["max"] == 112.0
 
 
 def test_searches_instant_buyout_listings(tmp_path) -> None:

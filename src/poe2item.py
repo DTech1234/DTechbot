@@ -76,6 +76,7 @@ class Item:
     req_level: int = 0  # "Requires: Level 45"
     spirit: int = 0  # "Spirit: 100" property (sceptres)
     energy_shield: int = 0  # "Energy Shield: 289" property (armour)
+    dps: float = 0.0  # total weapon DPS (computed from Damage lines * Attacks per Second)
 
     @property
     def explicit(self) -> list[Mod]:
@@ -130,8 +131,13 @@ def parse_item(text: str) -> Item | None:
     item.base = names[1] if len(names) > 1 else names[0]
 
     after_ilvl = False
+    dmg_sum = 0.0
+    aps = 0.0
     for sec in sections[1:]:
-        props = _read_properties(item, sec)
+        props, sec_dmg, sec_aps = _read_properties_with_weapon(item, sec)
+        dmg_sum += sec_dmg
+        if sec_aps > 0:
+            aps = sec_aps
         if any(ln.startswith("Item Level:") for ln in sec):
             after_ilvl = True
             continue
@@ -139,7 +145,35 @@ def parse_item(text: str) -> Item | None:
             continue
         mods = _read_mods(sec, after_ilvl, item.rarity)
         item.mods.extend(mods)
+    if dmg_sum > 0 and aps > 0:
+        item.dps = round(dmg_sum * aps, 1)
     return item
+
+
+_DMG_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
+_DMG_PREFIXES = (
+    "Physical Damage:", "Elemental Damage:", "Fire Damage:",
+    "Cold Damage:", "Lightning Damage:", "Chaos Damage:",
+)
+
+
+def _dmg_avg(line: str) -> float:
+    return sum((float(a) + float(b)) / 2.0 for a, b in _DMG_RANGE_RE.findall(line))
+
+
+def _read_properties_with_weapon(item: Item, sec: list[str]) -> tuple[bool, float, float]:
+    """Fill item fields from property/flag lines and extract weapon damage & APS."""
+    only_props = _read_properties(item, sec)
+    dmg = 0.0
+    aps = 0.0
+    for line in sec:
+        if line.startswith(_DMG_PREFIXES):
+            dmg += _dmg_avg(line)
+        elif line.startswith("Attacks per Second:"):
+            m = _NUM_RE.search(line)
+            if m:
+                aps = float(m.group(0))
+    return only_props, dmg, aps
 
 
 def _read_properties(item: Item, sec: list[str]) -> bool:

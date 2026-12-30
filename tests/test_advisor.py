@@ -218,3 +218,24 @@ async def test_slow_market_check_does_not_delay_the_build_answer(tmp_path, monke
     brain = SimpleNamespace(remember_item=lambda text: None)
     await main.loot_loop(brain, Slow(None, None), Out(), ItemChecks(), True, book)
     assert order == ["🧩", "📦"]
+
+
+def test_stats_questions_are_answered_from_the_build():
+    for said in ("DTechBot, como estão as minhas resistências?", "verifica minhas resistencias dtechbot",
+                 "DTechBot, consegue verificar as resistências que eu tenho?", "quanto de vida eu tenho?",
+                 "quanto spirit eu tenho livre?"):
+        assert build_intent(said) == "stats", said
+    for said in ("como aumento minha resistência a raio?", "qual resistência eu priorizo?",
+                 "minhas resistências dão pra mapa tier 12?", "qual a resistência desse boss?",
+                 "como está a minha vida?", "quanto de vida meus minions têm?"):
+        assert build_intent(said) != "stats", said
+
+
+async def test_stats_answer(tmp_path):
+    book = BuildBook(data_dir=tmp_path, planner_dir=tmp_path)
+    assert "me passa a sua build" in await book.command("como estão minhas resistências?")
+    book.current = _build()
+    text = await book.command("como estão minhas resistências?")
+    assert "fogo 69%, gelo 78%, raio 71%, caos 0%" in text and "fogo e raio" in text
+    assert "1918" in await book.command("quanto de vida eu tenho?")
+    assert await book.command("como estão minhas resistências?", poe2=False) is None

@@ -23,7 +23,7 @@ from src.prices import PriceBook
 from src.clipboard import Clipboard, watch_items
 from src.craft import craft_intent
 from src.loot import ItemChecks, LootAdvisor, asks_item_check, describe, read_item
-from src.builds import BUILDS_DIR, BuildBook
+from src.builds import BUILDS_DIR, BuildBook, build_intent
 from src.lootfilter import LootFilter
 from src.trade import TradeClient
 from src.usage import UsageMeter
@@ -163,7 +163,9 @@ async def chat_loop(
             answer = await builds.command(msg.text, poe2=is_poe2(brain.game))
             if answer:
                 log.info("build answer: %s", answer[:200])
-                await send_lines(item_out or out, answer)
+                # Short numbers are answered like any question (voice/chat); long lists go to chat.
+                short = build_intent(msg.text) == "stats"
+                await send_lines(out if short else item_out or out, answer)
                 continue
         if watch is not None:
             warning = watch.check(msg)
@@ -194,7 +196,7 @@ async def chat_loop(
             )
         except TimeoutError:
             log.warning("reply to %s timed out after %.0fs", msg.author_login, REPLY_DEADLINE_S)
-            continue
+            reply = brain.llm_down_line()  # a mention is never left unanswered
         if not reply:
             continue
         wait = chat.send_wait_s(priority=priority)

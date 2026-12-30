@@ -45,6 +45,9 @@ class FakeBrain:
         await asyncio.sleep(self.delay)
         return self.reply
 
+    def llm_down_line(self) -> str:
+        return "IA fora"
+
 
 def _msg(text: str, *, broadcaster: bool = False, age_s: float = 0.0) -> ChatMessage:
     return ChatMessage(
@@ -88,7 +91,7 @@ async def test_reply_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "REPLY_DEADLINE_S", 0.01)
     chat, brain = FakeChat(), FakeBrain(delay=1.0)
     await _run(chat, brain, _msg("@dtechbot oi"), settle=0.1)
-    assert brain.calls == 1 and chat.sent == []
+    assert brain.calls == 1 and "IA fora" in str(chat.sent)  # never left unanswered
 
 
 class FakeCamera:

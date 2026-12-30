@@ -46,6 +46,23 @@ _DYING_RE = re.compile(
 )
 
 
+# "como estão as minhas resistências?", "quanto de vida eu tenho?": read from the build, no LLM.
+# Advice ("como aumento…", "qual resistência eu priorizo") stays with the coach.
+_STAT_RES_RE = re.compile(r"\bresist\w*")
+_STAT_SPIRIT_RE = re.compile(r"\b(?:spirit|espirito)\b")
+_STAT_LIFE_RE = re.compile(r"\b(?:vida|energy shield|escudo de energia|mana|ehp)\b")
+_STAT_ASK_RE = re.compile(
+    r"\b(?:verific\w+|ve|ver|olha\w*|checa\w*|confer\w+|mostra\w*|fala|diz|como|qua(?:l|is)|quant[oa]s?)\b"
+)
+_STAT_MINE_RE = re.compile(r"\b(?:minhas?|meus?|eu|tenho|to|estou)\b")
+_STAT_NOT_RE = re.compile(
+    r"\b(?:aument\w+|sub(?:o|ir)|melhor\w*|arrum\w+|prioriz\w+|dev[oe]\w*|precis\w+|falta\w*|mais"
+    r"|import\w+|suficiente|consigo|ganh\w+|perd\w+|gast\w+|us[oa]r?|bot[oa]|coloc\w+|craft\w*|por ?que"
+    r"|item|itens|anel|aneis|amuleto|luvas?|botas?|cinto|elmo|armadura|cetro|escudo(?! de)|runas?|gemas?"
+    r"|mapas?|tier|waystone|boss|chefe|minions?|lacaios?|inimigos?|monstros?)\b"
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Weak:
     slot: str  # PoB slot
@@ -59,6 +76,44 @@ class Weak:
 def plan_intent(norm_text: str) -> bool:
     """Lowercased, no accents (builds._norm)."""
     return bool(_PLAN_RE.search(norm_text) or _DYING_RE.search(norm_text))
+
+
+def stats_intent(norm_text: str) -> bool:
+    """The streamer asks for their own character's numbers (lowercased, no accents)."""
+    t = norm_text
+    if _STAT_NOT_RE.search(t) or not _STAT_ASK_RE.search(t) or not _STAT_MINE_RE.search(t):
+        return False
+    if _STAT_RES_RE.search(t) or _STAT_SPIRIT_RE.search(t):
+        return True
+    return bool(_STAT_LIFE_RE.search(t) and re.search(r"\bquant[oa]", t))
+
+
+def stats_text(build: PobBuild, norm_text: str) -> str:
+    """The asked numbers, as Path of Building computed them when the build was saved."""
+    s = build.stats
+    if not s:
+        return "Essa build veio sem os atributos. Importa o personagem no PoB com os itens e copia de novo."
+    parts: list[str] = []
+    if _STAT_RES_RE.search(norm_text):
+        names = RES_PT | {"ChaosResist": "caos"}
+        have = [(pt, s[k]) for k, pt in names.items() if k in s]
+        if have:
+            parts.append("Resistências: " + ", ".join(f"{pt} {v:.0f}%" for pt, v in have) + ".")
+            low = [pt for pt, v in have if pt != "caos" and v < 75]
+            if low:
+                parts.append(f"Abaixo de 75%: {' e '.join(low)}.")
+            elif s.get("ChaosResist", 75) < 30:
+                parts.append("Os elementos estão ok, o buraco é o caos.")
+    if _STAT_SPIRIT_RE.search(norm_text) and "Spirit" in s:
+        parts.append(f"Spirit: {s['Spirit']:.0f}, com {s.get('SpiritUnreserved', 0):.0f} livres.")
+    if _STAT_LIFE_RE.search(norm_text):
+        names = {"Life": "vida", "EnergyShield": "energy shield", "Mana": "mana", "TotalEHP": "EHP"}
+        have = [f"{pt} {s[k]:.0f}" for k, pt in names.items() if s.get(k)]
+        if have:
+            parts.append("Você tem " + ", ".join(have) + ".")
+    if not parts:
+        return "O PoB não trouxe esse atributo na build salva."
+    return " ".join(parts) + f" Isso é da build salva, nível {build.level}."
 
 
 def _score(build: PobBuild, text: str) -> float:
